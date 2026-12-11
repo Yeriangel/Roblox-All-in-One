@@ -308,6 +308,24 @@
   // ---------- Premium lock: the Sniper is paid, per Roblox account ----------
   // Shown instead of the Sniper until the account signed in has paid. Checks again every few seconds after Unlock
   // is clicked and whenever this window gets focus, so it opens by itself once the payment goes through.
+  // Ask the background first; if it can't answer (an old background after an update, or any error),
+  // this page asks Roblox who is signed in and the Premium server itself.
+  async function premStatus(force) {
+    const r = await send({ type: 'premium:status', force: !!force });
+    if (r.ok && r.uid) return r;
+    const server = self.RAIO_FEATURES?.PREMIUM?.server;
+    if (!server) return r.ok ? r : { ok: true, unlocked: true, free: true };
+    try {
+      const meR = await fetch('https://users.roblox.com/v1/users/authenticated', { credentials: 'include' });
+      if (meR.status === 401) return { ok: true, unlocked: false, uid: null, error: 'signed-out' };
+      const me = await meR.json();
+      if (!me?.id) throw new Error('Roblox did not say who is signed in');
+      const st = await (await fetch(`${server}/api/status?uid=${me.id}`)).json();
+      return { ok: true, unlocked: !!st.premium, uid: me.id, name: me.name, reason: st.reason, price: st.price, currency: st.currency };
+    } catch (e) {
+      return r.ok ? r : { ok: false, unlocked: false, uid: null, error: 'Could not check the Premium server: ' + e.message };
+    }
+  }
   async function sniperLock(tok, st) {
     const money = st.price ? new Intl.NumberFormat('en-US', { style: 'currency', currency: st.currency || 'USD' }).format(Number(st.price)) : '';
     const note = h('p', { class: 'muted' });
@@ -317,7 +335,7 @@
     const recheck = async (quiet) => {
       if (tok !== tabTok) return;
       again.disabled = true;
-      const r = await send({ type: 'premium:status', force: true });
+      const r = await premStatus(true);
       again.disabled = false;
       if (tok !== tabTok) return;
       if (r.unlocked) { cleanup(); flash('✓ The Sniper is unlocked. Thank you!'); return sniper(); }
@@ -327,9 +345,11 @@
     const poll = setInterval(() => { if (tok !== tabTok) return cleanup(); if (Date.now() < waitUntil) recheck(true); }, 5000);
     const cleanup = () => { clearInterval(poll); window.removeEventListener('focus', onFocus); };
     window.addEventListener('focus', onFocus);
+    // Opens the payment page in a new tab straight from here, for the account signed in
     unlock.onclick = async () => {
-      const r = await send({ type: 'premium:buy' });
-      if (!r.ok) return flash(r.error || 'Could not open the payment page.', true);
+      const server = self.RAIO_FEATURES?.PREMIUM?.server;
+      if (!server) return flash('Payments are not set up.', true);
+      await chrome.tabs.create({ url: `${server}/buy${st.uid ? '?uid=' + st.uid : ''}` });
       waitUntil = Date.now() + 20 * 60e3;
       note.textContent = 'Finish the payment in the new tab. This page unlocks by itself when it goes through.';
     };
@@ -347,10 +367,8 @@
   }
   async function sniper() {
     const tok = tabTok;
-    const prem = await send({ type: 'premium:status' });
+    const prem = await premStatus();
     if (tok !== tabTok) return;
-    // An old background script (extension not restarted after an update) doesn't know this message yet
-    if (prem.error === 'unknown message') prem.error = 'The extension needs a restart: open brave://extensions (or chrome://extensions) and click ↻ on Roblox All-in-One, then reopen this page.';
     if (!prem.unlocked) return sniperLock(tok, prem);
     const F = self.RAIO_FEATURES;
     const row = (k) => F.LIVE.find((f) => f[0] === k);

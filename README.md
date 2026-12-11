@@ -39,6 +39,11 @@ The dashboard lists every planned feature from the other extensions under its ca
 
 Saved logins (session cookies) are stored only in this browser profile. Anyone who can use this browser profile can switch into them. Don't click **Log out** on roblox.com for a saved account: that ends its session and you'd need to add it again.
 
+## New in v0.30.1
+
+- **Settings search finds the Updates card.** Searching "update" or "check for updates" now shows the Updates card with its Check now button, not just the two switches.
+- The same goes for the other cards in Settings (Friend history, Trade Center, Account Manager, Robux dashboard and so on): search finds them by name.
+
 ## New in v0.30.0
 
 - **Fast Unfriend button.** Every card on your My Friends page gets an Unfriend button, so you don't have to open the ⋯ menu. The first click asks "Sure? Click again" and the second one unfriends. Turn off "Fast Unfriend: click twice" in Settings for true one-click unfriending.

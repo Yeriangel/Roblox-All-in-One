@@ -83,7 +83,23 @@ function render() {
   for (const cat of CATEGORIES) {
     const live = LIVE.filter((f) => f[1] === cat.id && (!q || [f[2], f[3], f[0], f[5]].join(' ').toLowerCase().includes(q)));
     const planned = (PLANNED[cat.id] || []).filter(([n]) => !q || n.toLowerCase().includes(q));
-    if (q && !live.length && !planned.length) continue;
+    // The extra cards in each section also show up when the search matches their words
+    const card = (words) => !q || words.toLowerCase().includes(q);
+    const extras = [];
+    if (cat.id === 'accounts' && card('account manager switch accounts save accounts')) {
+      extras.push(h('div', { class: 'card' },
+        h('div', { class: 'txt' }, h('b', {}, 'Account Manager'), h('p', {}, 'Save up to 200 Roblox accounts and switch between them in one click. Also available from the extension popup.')),
+        h('a', { class: 'filebtn', href: 'accounts.html' }, 'Open Account Manager')));
+    }
+    if (cat.id === 'general' && card('updates update check for updates check now version new version download release install updater helper')) extras.push(updatesCard());
+    if (cat.id === 'games' && card('game library games played history')) extras.push(libraryCard());
+    if (cat.id === 'profiles' && card('friend history friends unfriended unfriend friend stats new friends')) extras.push(friendsCard());
+    if (cat.id === 'developer' && settings.diagnostics !== false && card('diagnostics run checks test connection')) extras.push(diagCard());
+    if (cat.id === 'economy' && card('robux economy dashboard transactions spending pending csv')) extras.push(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Robux & Economy dashboard'), h('p', {}, 'Totals, pending Robux, spending by experience and month, transactions with filters and CSV export.')), h('a', { class: 'filebtn', href: 'economy.html' }, 'Open dashboard')));
+    if (cat.id === 'detector' && card('limited detector new limiteds detector')) extras.push(detectorCard());
+    if (cat.id === 'trading' && card('claude bridge claude trades connect')) extras.push(claudeCard());
+    if (cat.id === 'trading' && card('trade center trades decline value calculator')) extras.push(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Trade Center'), h('p', {}, 'Your trades with values and win/loss, decline and bulk decline, value calculator, auto-decline log.')), h('a', { class: 'filebtn', href: 'trades.html' }, 'Open Trade Center')));
+    if (q && !live.length && !planned.length && !extras.length) continue;
     nav.append(h('a', { href: '#' + cat.id }, cat.name, h('small', {}, String(live.length))));
     const bools = live.filter((f) => typeof f[4] === 'boolean');
     const sec = h('section', { id: cat.id },
@@ -93,20 +109,8 @@ function render() {
         safe.forEach((f) => { settings[f[0]] = !allOn; });
         save(); render();
       } }, 'Toggle all') : null),
-      h('div', { class: 'sub' }, live.length ? `${live.length} working feature${live.length > 1 ? 's' : ''}` : 'Coming in a later phase'));
-    if (cat.id === 'accounts' && !q) {
-      sec.append(h('div', { class: 'card' },
-        h('div', { class: 'txt' }, h('b', {}, 'Account Manager'), h('p', {}, 'Save up to 200 Roblox accounts and switch between them in one click. Also available from the extension popup.')),
-        h('a', { class: 'filebtn', href: 'accounts.html' }, 'Open Account Manager')));
-    }
-    if (cat.id === 'general' && !q) sec.append(updatesCard());
-    if (cat.id === 'games' && !q) sec.append(libraryCard());
-    if (cat.id === 'profiles' && !q) sec.append(friendsCard());
-    if (cat.id === 'developer' && !q && settings.diagnostics !== false) sec.append(diagCard());
-    if (cat.id === 'economy' && !q) sec.append(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Robux & Economy dashboard'), h('p', {}, 'Totals, pending Robux, spending by experience and month, transactions with filters and CSV export.')), h('a', { class: 'filebtn', href: 'economy.html' }, 'Open dashboard')));
-    if (cat.id === 'detector' && !q) sec.append(detectorCard());
-    if (cat.id === 'trading' && !q) sec.append(claudeCard());
-    if (cat.id === 'trading' && !q) sec.append(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Trade Center'), h('p', {}, 'Your trades with values and win/loss, decline and bulk decline, value calculator, auto-decline log.')), h('a', { class: 'filebtn', href: 'trades.html' }, 'Open Trade Center')));
+      h('div', { class: 'sub' }, live.length ? `${live.length} working feature${live.length > 1 ? 's' : ''}` : q ? '' : 'Coming in a later phase'));
+    sec.append(...extras);
     for (const f of live) {
       sec.append(h('div', { class: 'card' },
         h('div', { class: 'txt' }, h('b', {}, f[2]), h('p', {}, f[3]), h('div', { class: 'src' }, 'Based on: ' + basedOn(f[5]) + ' · key: ' + f[0])),

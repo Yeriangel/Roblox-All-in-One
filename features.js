@@ -221,6 +221,6 @@
   }
   // Paid features. `server` is the address of your Premium server (premium-server/SETUP.md), for example
   // 'https://raio-premium.yourname.workers.dev'. While it is empty, every feature is free.
-  const PREMIUM = { server: '', features: ['limitedDetector'] };
+  const PREMIUM = { server: 'https://raio-premium.mosherendi.workers.dev', features: ['limitedDetector'] };
   root.RAIO_FEATURES = { CATEGORIES, LIVE, PLANNED, DEFAULTS, LOCAL_KEYS, PREMIUM, loadSettings, saveSettings, changedSettings, isNewer };
 })(typeof self !== 'undefined' ? self : this);

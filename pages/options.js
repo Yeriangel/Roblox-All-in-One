@@ -184,8 +184,8 @@ function updatesCard() {
         u?.page ? h('a', { class: 'filebtn', href: u.page, target: '_blank' }, 'Release page') : null,
         msg),
       h('p', {}, helper === null ? 'One-click updates: checking the helper…'
-        : helper.installed ? `One-click updates: set up ✓. "Update now" downloads the new version and restarts the extension. Your settings and saved data stay.`
-        : 'One-click updates are not set up yet. Do this once: open the extension folder (the one you picked in "Load unpacked"), open the "updater" folder and double-click "Install updater.cmd". Then reload this page.'),
+        : helper.installed ? (settings.updateAuto !== false ? 'Updater helper: set up ✓. New versions install by themselves and the extension restarts with a notification. Your settings and saved data stay.' : 'Updater helper: set up ✓. "Update now" downloads the new version and restarts the extension. Your settings and saved data stay.')
+        : 'The updater helper is not set up yet, so updates can\'t install themselves. Do this once: open the extension folder (the one you picked in "Load unpacked"), open the "updater" folder and double-click "Install updater.cmd". Then reload this page.'),
       h('p', { class: 'src' }, 'By hand: download the zip, unzip it and copy its files over your extension folder (replace them). The extension notices the new files and restarts itself within a minute. Your settings and saved data stay, because they are kept by the browser, not in the folder.'));
   };
   draw();

@@ -39,9 +39,15 @@ The dashboard lists every planned feature from the other extensions under its ca
 
 Saved logins (session cookies) are stored only in this browser profile. Anyone who can use this browser profile can switch into them. Don't click **Log out** on roblox.com for a saved account: that ends its session and you'd need to add it again.
 
+## New in v0.29.1
+
+- **Updates install by themselves.** Once the updater helper is set up (double-click `updater\Install updater.cmd`, one time), a new version downloads and installs on its own, and the extension restarts with a notification saying it updated. Turn off **Install updates automatically** in Settings → General to click **Update now** yourself instead.
+- It checks every 2 hours and when the browser starts. If an automatic install fails, you get one notification with the reason, and it doesn't keep retrying that version.
+- Until the helper is set up, the popup shows a small reminder (✕ hides it).
+
 ## New in v0.29.0
 
-- **Updates.** The extension looks for a new version on GitHub (github.com/Yeriangel/Roblox-All-in-One, latest release) every 6 hours. When one is out, you get a desktop notification and a card at the top of the popup with the first lines of what's new. Settings → General → **Updates** shows your version, the newest one, the full notes, **Check now**, **Download zip** and the release page. Turn off **Check for updates** to check only by hand.
+- **Updates.** The extension looks for a new version on GitHub (github.com/Yeriangel/Roblox-All-in-One, latest release) every 2 hours. When one is out, you get a desktop notification and a card at the top of the popup with the first lines of what's new. Settings → General → **Updates** shows your version, the newest one, the full notes, **Check now**, **Download zip** and the release page. Turn off **Check for updates** to check only by hand.
 - **One-click updates (optional, Windows).** An extension can't change its own files, so a small helper does it. Set it up once: in the extension folder, open `updater` and double-click **Install updater.cmd** (no admin rights needed). After that, **Update now** in the popup or Settings downloads the new release, checks that it is Roblox All-in-One and newer, keeps a backup of your current version, copies the new files over the folder and restarts the extension. Settings and saved data are kept by the browser, so they stay. **Uninstall updater.cmd** removes the helper. If you move the extension folder, run Install updater.cmd again.
   - The helper lives in `%LOCALAPPDATA%\Roblox All-in-One Updater` and is registered for Chrome, Brave and Edge for this extension only. It only downloads from this GitHub repository.
 - **Updating by hand still works, with one step less.** Copy the new files over the extension folder; the extension notices the newer version on disk and restarts itself within a minute, so you no longer have to press reload.

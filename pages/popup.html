@@ -46,6 +46,11 @@
     .up-acts a { font-size: 12px; color: #9aa0a6; text-decoration: none; }
     .up-acts a:hover { color: #e8eaed; text-decoration: underline; }
     .up-msg { padding: 0 12px 10px; font-size: 12px; color: #ffcc33; }
+    #updhint { margin: 10px 14px 2px; display: flex; gap: 8px; align-items: flex-start; padding: 8px 8px 8px 12px; background: #1b1e24; border: 1px dashed #2f3f4d; border-radius: 10px; font-size: 12px; color: #b8c2cc; }
+    #updhint b { color: #7cc8ff; font-weight: 700; }
+    #updhint code { font: 11px ui-monospace, monospace; color: #e8eaed; }
+    #updhint button { margin: 0; width: 22px; height: 22px; flex: none; padding: 0; border-radius: 6px; background: transparent; color: #9aa0a6; font: 12px system-ui; }
+    #updhint button:hover { background: #2a2f37; color: #e8eaed; }
     #unfriends { margin: 12px 14px 4px; background: #1f1a1d; border: 1px solid #4a2a2f; border-radius: 12px; overflow: hidden; }
     .uf-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 12px; }
     .uf-title { font-weight: 700; font-size: 12px; color: #ff9b9b; }
@@ -67,6 +72,7 @@
 </head>
 <body>
   <header><span>◆</span> Roblox All-in-One</header>
+  <div id="updhint" hidden><div><b>Let it update itself:</b> in the extension folder, open <code>updater</code> and double-click <code>Install updater.cmd</code>. Only once.</div><button type="button" title="Hide">✕</button></div>
   <section id="update" hidden>
     <div class="up-head"><span class="up-title"></span><button type="button" class="up-x" title="Hide until the next version">✕</button></div>
     <div class="up-notes"></div>

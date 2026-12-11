@@ -60,7 +60,7 @@ Planned: Draco-compressed mesh (v7) preview; Asset relationship graph; Asset exp
 | Feature | Default | Based on |
 |---|---|---|
 | Check for updates (notification + popup card + Settings → Updates) | on | Roblox All-in-One |
-| One-click Update now (optional Windows helper, updater/Install updater.cmd) | off until set up | Roblox All-in-One |
+| Install updates automatically / Update now (Windows helper, updater/Install updater.cmd) | on once the helper is set up | Roblox All-in-One |
 | Copy ID context menu | on | BTRoblox |
 | Hide ads | off | BTRoblox |
 | Hide chat | off | BTRoblox |

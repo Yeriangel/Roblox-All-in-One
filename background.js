@@ -93,7 +93,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       } else if (msg.type === 'update:disk') {
         reply({ ok: true, reloading: await diskVersionCheck() });
       } else if (msg.type === 'update:helper' && String(sender.url || '').startsWith(chrome.runtime.getURL(''))) {
-        reply(await updaterCall({ cmd: 'ping' }));
+        const r = await updaterCall({ cmd: 'ping' });
+        await chrome.storage.local.set({ updaterStatus: { installed: !!r.installed, at: Date.now() } });
+        reply(r);
       } else if (msg.type === 'update:install' && String(sender.url || '').startsWith(chrome.runtime.getURL(''))) {
         // The helper downloads the newest release from GitHub and copies it over this folder, then we reload
         const r = await updaterCall({ cmd: 'update' });
@@ -206,11 +208,29 @@ async function checkUpdate(manual) {
   const info = {
     at: Date.now(), current, latest, available: isNewer(latest, current),
     notes: String(j.body || '').slice(0, 6000), page: String(j.html_url || `https://github.com/${UPDATE_REPO}/releases`),
-    zip: zip ? String(zip.browser_download_url) : '', published: j.published_at || null, notified: prev.notified || ''
+    zip: zip ? String(zip.browser_download_url) : '', published: j.published_at || null, notified: prev.notified || '',
+    autoFailed: prev.latest === latest ? prev.autoFailed || '' : ''
   };
-  if (info.available && !manual && info.notified !== latest) {
+  await chrome.storage.local.set({ updateInfo: info });
+  if (!info.available || manual) return info;
+  // Automatic install: needs the updater helper and "Install updates automatically" on
+  const cfg = await RAIO_FEATURES.loadSettings();
+  const helper = await updaterCall({ cmd: 'ping' });
+  await chrome.storage.local.set({ updaterStatus: { installed: !!helper.installed, at: Date.now() } });
+  if (cfg.updateAuto && helper.installed && helper.ok && prev.autoFailed !== latest) {
+    const r = await updaterCall({ cmd: 'update' });
+    if (r.ok && r.updated) {
+      // Say so after the restart (a notification made now would vanish with the reload)
+      await chrome.storage.local.set({ updateJustInstalled: { from: r.from, to: r.to, at: Date.now() } });
+      setTimeout(() => chrome.runtime.reload(), 400);
+      return { ...info, installed: r.to };
+    }
+    if (!r.ok) { info.autoFailed = latest; info.autoError = r.error || 'failed'; }
+  }
+  if (info.notified !== latest) {
     info.notified = latest;
-    chrome.notifications.create('raio-update', { type: 'basic', iconUrl: 'icons/icon128.png', title: 'Roblox All-in-One update', message: `Version ${latest} is out (you have ${current}). Click to see what's new and update.` });
+    const why = info.autoError ? ` It could not install by itself (${info.autoError}).` : '';
+    chrome.notifications.create('raio-update', { type: 'basic', iconUrl: 'icons/icon128.png', title: 'Roblox All-in-One update', message: `Version ${latest} is out (you have ${current}).${why} Click to see what's new and update.` });
   }
   await chrome.storage.local.set({ updateInfo: info });
   return info;
@@ -237,18 +257,24 @@ async function updaterCall(message) {
     return { ok: false, installed: true, error: 'Updater helper: ' + m };
   }
 }
-ensureAlarm('raio-update', { periodInMinutes: 360, delayInMinutes: 2 });
+chrome.alarms.clear('raio-update'); // was every 6 hours; now every 2 hours
+ensureAlarm('raio-updates', { periodInMinutes: 120, delayInMinutes: 2 });
 ensureAlarm('raio-diskver', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name === 'raio-diskver') return diskVersionCheck();
-  if (a.name !== 'raio-update') return;
+  if (a.name !== 'raio-updates') return;
   const cfg = await RAIO_FEATURES.loadSettings();
   if (cfg.updateCheck) checkUpdate(false).catch(() => {});
 });
+chrome.runtime.onStartup.addListener(() => chrome.alarms.create('raio-updates', { periodInMinutes: 120, delayInMinutes: 1 }));
 chrome.runtime.onInstalled.addListener(async (d) => {
   // After an update, forget the old "update available" note
   if (d.reason !== 'update') return;
-  const { updateInfo } = await chrome.storage.local.get('updateInfo');
+  const { updateInfo, updateJustInstalled: j } = await chrome.storage.local.get(['updateInfo', 'updateJustInstalled']);
+  if (j && Date.now() - j.at < 10 * 60000 && j.to === chrome.runtime.getManifest().version) {
+    chrome.notifications.create('raio-update', { type: 'basic', iconUrl: 'icons/icon128.png', title: 'Roblox All-in-One updated', message: `Updated by itself from ${j.from} to ${j.to}. Click to see what's new.` });
+  }
+  if (j) await chrome.storage.local.remove('updateJustInstalled');
   if (updateInfo) await chrome.storage.local.set({ updateInfo: { ...updateInfo, current: chrome.runtime.getManifest().version, available: isNewer(updateInfo.latest, chrome.runtime.getManifest().version) } });
 });
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) buildMenus(); });

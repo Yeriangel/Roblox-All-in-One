@@ -209,3 +209,16 @@ document.getElementById('economy').onclick = () => chrome.tabs.create({ url: chr
     say(r.ok ? (r.message || 'Nothing to update.') : (r.error || 'The update failed.'));
   };
 })();
+
+// One-time hint until the updater helper is set up (without it, updates can't install themselves)
+(async () => {
+  const { settings } = await chrome.storage.sync.get('settings');
+  if ({ ...self.RAIO_FEATURES.DEFAULTS, ...(settings || {}) }.updateAuto === false) return;
+  let { updaterStatus: st, updHintHidden } = await chrome.storage.local.get(['updaterStatus', 'updHintHidden']);
+  if (updHintHidden) return;
+  if (!st || (!st.installed && Date.now() - st.at > 60000)) { const r = await send({ type: 'update:helper' }); st = { installed: !!r.installed }; }
+  if (st.installed) return;
+  const box = document.getElementById('updhint');
+  box.hidden = false;
+  box.querySelector('button').onclick = async () => { box.hidden = true; await chrome.storage.local.set({ updHintHidden: true }); };
+})();

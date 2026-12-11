@@ -20,9 +20,9 @@ Roblox All-in-One - how to install (Chrome, Brave or Edge)
    are off until you switch them on.
 
 Updating: the addon checks for new versions by itself and tells you when one is out.
-  - One click (recommended): open the "updater" folder inside the addon folder and
-    double-click "Install updater.cmd" once. After that, click "Update now" in the
-    addon's popup or in Settings > General > Updates.
+  - Automatic (recommended): open the "updater" folder inside the addon folder and
+    double-click "Install updater.cmd" once. After that, new versions install by
+    themselves and you get a notification. (Or click "Update now" in the popup.)
   - By hand: download the new zip, unzip it and copy its files over your addon folder
     (replace them). The addon restarts itself within a minute.
   Your settings and saved data stay either way.

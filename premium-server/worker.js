@@ -38,12 +38,23 @@ async function premiumReason(env, uid) {
 }
 const isPremium = async (env, uid) => !!(await premiumReason(env, uid));
 
-async function robloxUser(uid) {
-  const r = await fetch('https://users.roblox.com/v1/users/' + uid);
+// Roblox limits how often Cloudflare's shared servers may ask (429), so names are kept in KV for a week
+// and a busy answer is retried a few times.
+async function robloxUser(uid, env) {
+  const ck = 'user:' + uid;
+  if (env) { const c = await env.PREMIUM.get(ck, 'json').catch(() => null); if (c) return c; }
+  let r;
+  for (let i = 0; i < 3; i++) {
+    r = await fetch('https://users.roblox.com/v1/users/' + uid);
+    if (r.status !== 429 && r.status < 500) break;
+    await new Promise((res) => setTimeout(res, 400 + i * 600));
+  }
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error('Roblox is not answering (' + r.status + '). Try again in a minute.');
+  if (!r.ok) throw Object.assign(new Error('Roblox is busy (' + r.status + '). Try again in a minute.'), { busy: true });
   const u = await r.json();
-  return { id: u.id, name: u.name, displayName: u.displayName };
+  const out = { id: u.id, name: u.name, displayName: u.displayName };
+  if (env) await env.PREMIUM.put(ck, JSON.stringify(out), { expirationTtl: 7 * 86400 }).catch(() => {});
+  return out;
 }
 
 // ---- PayPal REST API ----
@@ -77,7 +88,7 @@ async function grantFromCapture(env, capture, orderId) {
   const key = 'premium:' + uid;
   const old = await env.PREMIUM.get(key, 'json');
   if (!old || old.revoked) {
-    const name = (await robloxUser(uid).catch(() => null))?.name || '';
+    const name = (await robloxUser(uid, env).catch(() => null))?.name || '';
     await env.PREMIUM.put(key, JSON.stringify({ feature: FEATURE, orderId, captureId: capture.id, amount: c.price, currency: c.currency, at: Date.now(), live: c.live, name }),
       { metadata: { name, at: Date.now(), amount: c.price + ' ' + c.currency } });
   }
@@ -88,7 +99,9 @@ async function createOrder(env, req) {
   const { uid } = await req.json().catch(() => ({}));
   if (!validUid(uid)) return json({ error: 'Missing Roblox account.' }, 400);
   if (await isPremium(env, uid)) return json({ error: 'This Roblox account already has the Sniper.' }, 409);
-  const user = await robloxUser(uid);
+  // If Roblox is busy, the payment still goes ahead: the user ID was already checked on the checkout page
+  let user;
+  try { user = await robloxUser(uid, env); } catch (e) { if (!e.busy) throw e; user = { name: 'user ' + uid }; }
   if (!user) return json({ error: 'That Roblox account does not exist.' }, 404);
   const c = cfg(env);
   const r = await paypal(env, '/v2/checkout/orders', 'POST', {
@@ -162,11 +175,11 @@ async function headshots(ids) {
   } catch { return {}; }
 }
 // Finds Roblox users by ID, exact username, or a part of a name
-async function searchRoblox(q) {
+async function searchRoblox(q, env) {
   q = String(q || '').trim().replace(/^@/, '');
   const found = new Map();
   const add = (u) => { if (u && u.id && !found.has(String(u.id))) found.set(String(u.id), { id: String(u.id), name: u.name, displayName: u.displayName || u.name }); };
-  if (/^\d{1,15}$/.test(q)) add(await robloxUser(q).catch(() => null));
+  if (/^\d{1,15}$/.test(q)) add(await robloxUser(q, env).catch(() => null));
   if (/^[A-Za-z0-9_]{3,20}$/.test(q)) {
     const r = await fetch('https://users.roblox.com/v1/usernames/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ usernames: [q], excludeBannedUsers: false }) }).catch(() => null);
     if (r?.ok) ((await r.json()).data || []).forEach(add);
@@ -193,7 +206,7 @@ async function adminApi(env, req, url) {
   const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
   const uid = String(body.uid || url.searchParams.get('uid') || '');
   if (path === 'search') {
-    const users = await searchRoblox(url.searchParams.get('q'));
+    const users = await searchRoblox(url.searchParams.get('q'), env);
     const pics = await headshots(users.map((u) => u.id));
     const out = [];
     for (const u of users) out.push({ ...u, avatar: pics[u.id] || '', reason: await premiumReason(env, u.id) });
@@ -204,12 +217,12 @@ async function adminApi(env, req, url) {
     const [wl, paid] = await Promise.all([listPrefix(env, 'wl:'), listPrefix(env, 'premium:')]);
     const pics = await headshots([...new Set([...wl, ...paid].map((x) => x.id).concat(c.owners))].slice(0, 100));
     const pic = (x) => ({ ...x, avatar: pics[x.id] || '' });
-    const owners = await Promise.all(c.owners.slice(0, 20).map(async (id) => ({ id, ...((await robloxUser(id).catch(() => null)) || {}) , ...{ id } })));
+    const owners = await Promise.all(c.owners.slice(0, 20).map(async (id) => ({ id, ...((await robloxUser(id, env).catch(() => null)) || {}) , ...{ id } })));
     return json({ whitelist: wl.map(pic), paid: paid.map(pic), owners: owners.map(pic), price: c.price, currency: c.currency, live: c.live });
   }
   if (!validUid(uid)) return json({ error: 'Missing Roblox user ID.' }, 400);
   if (path === 'whitelist/add') {
-    const u = await robloxUser(uid);
+    const u = await robloxUser(uid, env);
     if (!u) return json({ error: 'That Roblox account does not exist.' }, 404);
     const note = String(body.note || '').slice(0, 100);
     await env.PREMIUM.put('wl:' + uid, JSON.stringify({ name: u.name, displayName: u.displayName, note, at: Date.now() }), { metadata: { name: u.name, displayName: u.displayName, note, at: Date.now() } });
@@ -310,7 +323,7 @@ async function buyPage(env, url) {
   { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   if (!validUid(uid)) return page('<h1>Open this page from the extension</h1><p>Open the Trade Center → 🎯 Sniper tab and click “Unlock”, so the page knows which Roblox account to unlock.</p>');
   let user;
-  try { user = await robloxUser(uid); } catch (e) { return page('<h1>Try again in a minute</h1><p>' + esc(e.message) + '</p>'); }
+  try { user = await robloxUser(uid, env); } catch (e) { return page('<h1>Try again in a minute</h1><p>' + esc(e.message) + '</p>'); }
   if (!user) return page('<h1>Roblox account not found</h1>');
   let avatar = '';
   try {

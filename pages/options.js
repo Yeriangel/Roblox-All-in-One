@@ -97,6 +97,7 @@ function render() {
     if (cat.id === 'developer' && settings.diagnostics !== false && card('diagnostics run checks test connection')) extras.push(diagCard());
     if (cat.id === 'economy' && card('robux economy dashboard transactions spending pending csv')) extras.push(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Robux & Economy dashboard'), h('p', {}, 'Totals, pending Robux, spending by experience and month, transactions with filters and CSV export.')), h('a', { class: 'filebtn', href: 'economy.html' }, 'Open dashboard')));
     if (cat.id === 'detector' && card('limited detector new limiteds detector')) extras.push(detectorCard());
+    if (cat.id === 'general' && self.RAIO_FEATURES.STORE && card('updates update check for updates check now version new version')) extras.push(storeUpdatesCard());
     if (cat.id === 'trading' && card('claude bridge claude trades connect')) extras.push(claudeCard()); // STORE-STRIP-LINE
     if (cat.id === 'trading' && card('trade center trades decline value calculator')) extras.push(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Trade Center'), h('p', {}, 'Your trades with values and win/loss, decline and bulk decline, value calculator, auto-decline log.')), h('a', { class: 'filebtn', href: 'trades.html' }, 'Open Trade Center')));
     if (q && !live.length && !planned.length && !extras.length) continue;
@@ -167,7 +168,7 @@ function updatesCard() {
     const notes = String(u?.notes || '').trim();
     box.replaceChildren(
       h('b', {}, avail ? `⬆ Version ${u.latest} is out` : '✓ Updates'),
-      h('p', {}, `You have version ${cur}. ` + (u ? `Newest on GitHub: ${u.latest}${u.published ? ' (' + new Date(u.published).toLocaleDateString() + ')' : ''}, checked ${ago(u.at)}.` : 'Not checked yet.')),
+      h('p', {}, `You have version ${cur}. ` + (u ? `Newest version: ${u.latest}${u.published ? ' (' + new Date(u.published).toLocaleDateString() + ')' : ''}, checked ${ago(u.at)}.` : 'Not checked yet.')),
       avail && notes ? h('div', { class: 'up-notes' }, ...notes.split(/\r?\n/).map((l) => {
         const t = l.replace(/\*\*|__|`/g, '').trim();
         if (!t) return null;
@@ -203,6 +204,26 @@ function updatesCard() {
   return box;
 }
 // STORE-STRIP-END
+
+// Chrome Web Store copy: Chrome installs updates from the store by itself; "Check now" asks it to look right away
+function storeUpdatesCard() {
+  const cur = chrome.runtime.getManifest().version;
+  const msg = h('p', { class: 'src' }, '');
+  const btn = h('button', { class: 'filebtn', type: 'button', onclick: async () => {
+    btn.disabled = true; msg.textContent = 'Checking the Chrome Web Store…';
+    const r = await chrome.runtime.sendMessage({ type: 'update:storeCheck' }).catch((e) => ({ ok: false, error: e.message }));
+    btn.disabled = false;
+    if (!r?.ok) { msg.textContent = r?.error || 'The check failed.'; return; }
+    if (r.status === 'update_available') {
+      msg.textContent = `Version ${r.version} is ready. The extension restarts to install it.`;
+      chrome.runtime.sendMessage({ type: 'update:storeApply' });
+    } else msg.textContent = r.status === 'throttled' ? 'Checked a moment ago. Try again in a few minutes.' : `You have the newest version (${cur}).`;
+  } }, 'Check now');
+  return h('div', { class: 'card', id: 'updates', style: 'flex-direction:column;align-items:stretch;gap:8px' },
+    h('b', {}, '✓ Updates'),
+    h('p', {}, `You have version ${cur}. New versions come from the Chrome Web Store and install by themselves; your settings and saved data stay.`),
+    h('div', {}, btn), msg);
+}
 
 // Limited Detector: what it watches, the last check, recent alerts, Check now / Test alert
 function detectorCard() {

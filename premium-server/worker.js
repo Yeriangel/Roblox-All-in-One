@@ -12,6 +12,7 @@
 //   ADMIN_KEY          a long password for the admin panel at /admin   (secret, optional)
 //   WEBHOOK_ID         PayPal webhook ID, removes Premium on refunds      (text, optional)
 //   APPLE_PAY_FILE     contents of PayPal's Apple Pay domain file         (secret, optional)
+//   GITHUB_TOKEN       read-only GitHub token for the private repo's releases (secret; needed once the repo is private)
 // KV namespace binding: PREMIUM  (stores "premium:<robloxUserId>" -> purchase, "wl:<robloxUserId>" -> whitelisted tester)
 // Whitelisted testers get every paid feature for free. Manage them at https://<your worker>/admin
 
@@ -355,6 +356,72 @@ The Sniper only works while the extension runs, and Roblox may change its site a
 <script>${CLIENT_JS}</script>`);
 }
 
+// ---- Extension updates ----
+// The extension and its updater helper ask here instead of GitHub, so the GitHub repo can be private.
+// This passes the newest GitHub release through, using GITHUB_TOKEN (read-only) once the repo is private.
+const RELEASE_REPO = 'Yeriangel/Roblox-All-in-One';
+let releaseCache = null; // { at, rel }, kept 5 minutes per server instance
+function githubHeaders(env, accept) {
+  const h = { 'user-agent': 'raio-premium', accept };
+  if (env.GITHUB_TOKEN) h.authorization = 'Bearer ' + env.GITHUB_TOKEN;
+  return h;
+}
+// GitHub limits how often it answers, so the newest release is also kept in KV ("release:latest") for 10 minutes,
+// and the last good copy is used when GitHub says no (rate limit, outage).
+async function latestRelease(env) {
+  if (releaseCache && Date.now() - releaseCache.at < 5 * 60000) return releaseCache.rel;
+  const kept = await env.PREMIUM.get('release:latest', 'json').catch(() => null);
+  if (kept && Date.now() - kept.at < 10 * 60000) { releaseCache = kept; return kept.rel; }
+  let r;
+  try { r = await fetch(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, { headers: githubHeaders(env, 'application/vnd.github+json') }); }
+  catch (e) { if (kept) return kept.rel; throw e; }
+  if (r.status === 404) return null; // no release yet, or the repo is private and GITHUB_TOKEN is missing or wrong
+  if (!r.ok) { if (kept) return kept.rel; throw new Error('GitHub answered ' + r.status); }
+  const j = await r.json();
+  const rel = { tag_name: j.tag_name, name: j.name, body: j.body, published_at: j.published_at,
+    assets: (j.assets || []).map((a) => ({ name: a.name, size: a.size, url: a.url, browser_download_url: a.browser_download_url })) };
+  releaseCache = { at: Date.now(), rel };
+  await env.PREMIUM.put('release:latest', JSON.stringify(releaseCache)).catch(() => {});
+  return rel;
+}
+async function updateInfo(env, url) {
+  const rel = await latestRelease(env);
+  if (!rel) return json({ error: 'No version has been published yet.' }, 404);
+  const tag = String(rel.tag_name || '');
+  return json({
+    tag_name: tag, name: rel.name || tag, body: rel.body || '', published_at: rel.published_at || null,
+    html_url: `${url.origin}/update`,
+    assets: (rel.assets || []).filter((a) => /\.zip$/i.test(a.name)).map((a) => ({
+      name: a.name, size: a.size,
+      browser_download_url: `${url.origin}/update/download/${encodeURIComponent(tag)}/${encodeURIComponent(a.name)}`
+    }))
+  });
+}
+async function updateDownload(env, url) {
+  const [, , , tag, name] = url.pathname.split('/').map(decodeURIComponent); // /update/download/<tag>/<file>
+  const rel = await latestRelease(env);
+  const asset = rel && rel.tag_name === tag ? (rel.assets || []).find((a) => a.name === name) : null;
+  if (!asset) return json({ error: 'That download is not the newest version.' }, 404);
+  // GitHub answers with a short-lived download link; send the updater there
+  const r = await fetch(asset.url, { headers: githubHeaders(env, 'application/octet-stream'), redirect: 'manual' }).catch(() => null);
+  const loc = r && r.headers.get('location');
+  if (r && r.status >= 300 && r.status < 400 && loc) return Response.redirect(loc, 302);
+  if (r && r.ok) return new Response(r.body, { headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${name}"` } });
+  // GitHub said no (busy, or no key yet): while the repo is public its plain download link still works
+  if (!env.GITHUB_TOKEN && asset.browser_download_url) return Response.redirect(asset.browser_download_url, 302);
+  throw new Error('GitHub answered ' + (r ? r.status : 'nothing') + ' for the download');
+}
+async function updatePage(env) {
+  const rel = await latestRelease(env);
+  const e = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const body = rel
+    ? `<h1>What's new in ${e(rel.tag_name)}</h1><p class="muted">Published ${e(String(rel.published_at || '').slice(0, 10))}. Updates install from the extension's settings (General → Updates).</p><pre style="white-space:pre-wrap;font:14px/1.5 system-ui">${e(rel.body)}</pre>`
+    : '<h1>No version has been published yet.</h1>';
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Updates · Roblox All-in-One</title><style>${CSS}.muted{opacity:.7}</style></head><body><main>${body}</main></body></html>`,
+    { headers: { 'content-type': 'text/html; charset=utf-8' } });
+}
+
 // Privacy policy for the Chrome Web Store listing (the store asks for a public link)
 function privacyPage() {
   const body = `<h1>Privacy policy</h1>
@@ -491,6 +558,9 @@ export default {
       if (url.pathname === '/api/capture' && req.method === 'POST') return await captureOrder(env, req);
       if (url.pathname === '/paypal/webhook' && req.method === 'POST') return await webhook(env, req);
       if (url.pathname === '/privacy' || url.pathname === '/privacy/') return privacyPage();
+      if (url.pathname === '/update/latest' && req.method === 'GET') return await updateInfo(env, url);
+      if (url.pathname.startsWith('/update/download/') && req.method === 'GET') return await updateDownload(env, url);
+      if ((url.pathname === '/update' || url.pathname === '/update/') && req.method === 'GET') return await updatePage(env);
       if (url.pathname === '/admin' || url.pathname === '/admin/') return adminPage();
       if (url.pathname.startsWith('/admin/api/')) return await adminApi(env, req, url);
       if (url.pathname === '/.well-known/apple-developer-merchantid-domain-association' && env.APPLE_PAY_FILE) return new Response(env.APPLE_PAY_FILE, { headers: { 'content-type': 'text/plain' } });

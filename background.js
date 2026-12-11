@@ -88,6 +88,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           for (const x of t.data || []) if (x.imageUrl) heads[x.targetId] = x.imageUrl;
         }
         reply({ ok: true, users, heads });
+      } else if (msg.type === 'update:storeCheck' && RAIO_FEATURES.STORE) {
+        // Chrome Web Store copy: ask Chrome to look for a new version in the store now
+        const r = await chrome.runtime.requestUpdateCheck();
+        reply({ ok: true, status: r?.status || r, version: r?.version || '' });
+      } else if (msg.type === 'update:storeApply' && RAIO_FEATURES.STORE && String(sender.url || '').startsWith(chrome.runtime.getURL(''))) {
+        reply({ ok: true }); setTimeout(() => chrome.runtime.reload(), 300);
       // STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
       } else if (msg.type === 'update:check') {
         reply({ ok: true, info: await checkUpdate(true) });
@@ -98,7 +104,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await chrome.storage.local.set({ updaterStatus: { installed: !!r.installed, at: Date.now() } });
         reply(r);
       } else if (msg.type === 'update:install' && String(sender.url || '').startsWith(chrome.runtime.getURL(''))) {
-        // The helper downloads the newest release from GitHub and copies it over this folder, then we reload
+        // The helper downloads the newest release (through the update server) and copies it over this folder, then we reload
         const r = await updaterCall({ cmd: 'update' });
         reply(r);
         if (r.ok && r.updated) setTimeout(() => chrome.runtime.reload(), 400);
@@ -203,10 +209,11 @@ chrome.runtime.onStartup.addListener(buildMenus);
 
 // STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
 // ---- Updates: new versions are published as GitHub releases ----
-// The check reads the latest release (public, no sign-in). Installing needs the small updater helper
+// The GitHub repo is private, so the check asks the Premium server, which passes the newest release through
+// (premium-server/worker.js, /update/latest). Installing needs the small updater helper
 // (updater/Install updater.cmd), because an extension can't write to its own folder.
-const UPDATE_REPO = 'Yeriangel/Roblox-All-in-One';
-const UPDATE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+const UPDATE_SERVER = RAIO_FEATURES.PREMIUM.server || 'https://raio-premium.mosherendi.workers.dev';
+const UPDATE_API = `${UPDATE_SERVER}/update/latest`;
 const UPDATE_HOST = 'com.raio.updater';
 const isNewer = RAIO_FEATURES.isNewer;
 const STORE = RAIO_FEATURES.STORE; // Chrome Web Store copy: the store updates it
@@ -216,17 +223,17 @@ async function checkUpdate(manual) {
   const prev = (await chrome.storage.local.get('updateInfo')).updateInfo || {};
   let r;
   try { r = await fetch(UPDATE_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }); }
-  catch { throw new Error('Could not reach GitHub. Check your internet connection.'); }
+  catch { throw new Error('Could not reach the update server. Check your internet connection.'); }
   if (r.status === 404) throw new Error('No version has been published yet.');
-  if (r.status === 403 || r.status === 429) throw new Error('GitHub asked to slow down. Try again in an hour.');
-  if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+  if (r.status === 403 || r.status === 429) throw new Error('The update server is busy. Try again in an hour.');
+  if (!r.ok) throw new Error(`The update server answered ${r.status}`);
   const j = await r.json();
   const latest = String(j.tag_name || '').replace(/^v/i, '');
   if (!/^\d+(\.\d+)*$/.test(latest)) throw new Error('The latest release has no version number.');
   const zip = (j.assets || []).find((a) => /\.zip$/i.test(a.name));
   const info = {
     at: Date.now(), current, latest, available: isNewer(latest, current),
-    notes: String(j.body || '').slice(0, 6000), page: String(j.html_url || `https://github.com/${UPDATE_REPO}/releases`),
+    notes: String(j.body || '').slice(0, 6000), page: String(j.html_url || `${UPDATE_SERVER}/update`),
     zip: zip ? String(zip.browser_download_url) : '', published: j.published_at || null, notified: prev.notified || '',
     autoFailed: prev.latest === latest ? prev.autoFailed || '' : ''
   };
@@ -302,6 +309,12 @@ chrome.runtime.onInstalled.addListener(async (d) => {
   if (updateInfo) await chrome.storage.local.set({ updateInfo: { ...updateInfo, current: chrome.runtime.getManifest().version, available: isNewer(updateInfo.latest, chrome.runtime.getManifest().version) } });
 });
 // STORE-STRIP-END
+// Chrome Web Store copies: the store delivers new versions. Install one as soon as Chrome has it, instead of
+// waiting for the browser to restart.
+if (RAIO_FEATURES.STORE) chrome.runtime.onUpdateAvailable.addListener(async (d) => {
+  await chrome.storage.local.set({ storeUpdate: { version: d?.version || '', at: Date.now() } });
+  chrome.runtime.reload();
+});
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) buildMenus(); });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {

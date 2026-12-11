@@ -39,6 +39,11 @@ The dashboard lists every planned feature from the other extensions under its ca
 
 Saved logins (session cookies) are stored only in this browser profile. Anyone who can use this browser profile can switch into them. Don't click **Log out** on roblox.com for a saved account: that ends its session and you'd need to add it again.
 
+## New in v0.31.2
+- Updates now come through the Roblox All-in-One update server instead of GitHub directly. Nothing changes for you:
+  "Check for updates" and "Install updates automatically" in Settings → General are still on by default.
+- Chrome Web Store copies get an Updates card in Settings → General with "Check now"; the store installs new versions by itself.
+
 ## New in v0.31.1
 - 🎯 The Sniper (Limited deal detector, Trade Center Sniper tab and Auto Buy) is now a Premium feature: a one-time
   payment per Roblox account through PayPal or a card. Everything else stays free. Testers on the whitelist get it free.

@@ -178,7 +178,7 @@ document.getElementById('friendstats').onclick = () => chrome.tabs.create({ url:
 document.getElementById('economy').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('pages/economy.html') });
 
 // STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
-// Update card: shown when a newer version is on GitHub (found by the background check every 6 hours)
+// Update card: shown when a newer version is out (found by the background check every 2 hours)
 (async () => {
   if (self.RAIO_FEATURES.STORE) return; // the Chrome Web Store updates store copies
   send({ type: 'update:disk' }); // files replaced by hand? the background restarts the extension

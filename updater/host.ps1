@@ -1,12 +1,14 @@
 # Roblox All-in-One updater helper (native messaging host).
 # The browser starts this when you click "Update now". It downloads the newest release of the extension
-# from GitHub and copies it over the extension folder. It only talks to the browser, and only to this extension.
+# (through the update server, since the GitHub repo is private) and copies it over the extension folder.
+# It only talks to the browser, and only to this extension.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$HelperVersion = 1
+$HelperVersion = 2
 $Repo = 'Yeriangel/Roblox-All-in-One'
-$Api = if ($env:RAIO_UPDATE_API) { $env:RAIO_UPDATE_API } else { "https://api.github.com/repos/$Repo/releases/latest" }
+$Server = 'https://raio-premium.mosherendi.workers.dev'
+$Api = if ($env:RAIO_UPDATE_API) { $env:RAIO_UPDATE_API } else { "$Server/update/latest" }
 $Name = 'Roblox All-in-One'
 $HomeDir = $PSScriptRoot
 $stdin = [Console]::OpenStandardInput()
@@ -56,7 +58,7 @@ try {
   $asset = @($rel.assets | Where-Object { $_.name -like '*.zip' }) | Select-Object -First 1
   if (-not $asset) { throw 'The newest release has no zip file yet. Try again in a few minutes.' }
   $url = [string]$asset.browser_download_url
-  if (-not $env:RAIO_UPDATE_API -and $url -notmatch "^https://github\.com/$([regex]::Escape($Repo))/releases/download/") { throw 'The download address looks wrong, so nothing was changed.' }
+  if (-not $env:RAIO_UPDATE_API -and $url -notmatch "^$([regex]::Escape($Server))/update/download/" -and $url -notmatch "^https://github\.com/$([regex]::Escape($Repo))/releases/download/") { throw 'The download address looks wrong, so nothing was changed.' }
 
   $tmp = Join-Path $env:TEMP ('raio-update-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp | Out-Null

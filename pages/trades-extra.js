@@ -349,6 +349,8 @@
     const tok = tabTok;
     const prem = await send({ type: 'premium:status' });
     if (tok !== tabTok) return;
+    // An old background script (extension not restarted after an update) doesn't know this message yet
+    if (prem.error === 'unknown message') prem.error = 'The extension needs a restart: open brave://extensions (or chrome://extensions) and click ↻ on Roblox All-in-One, then reopen this page.';
     if (!prem.unlocked) return sniperLock(tok, prem);
     const F = self.RAIO_FEATURES;
     const row = (k) => F.LIVE.find((f) => f[0] === k);

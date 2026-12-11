@@ -39,6 +39,10 @@ The dashboard lists every planned feature from the other extensions under its ca
 
 Saved logins (session cookies) are stored only in this browser profile. Anyone who can use this browser profile can switch into them. Don't click **Log out** on roblox.com for a saved account: that ends its session and you'd need to add it again.
 
+## New in v0.31.0
+- 🎯 The Sniper (Limited deal detector, Trade Center Sniper tab and Auto Buy) is now a Premium feature: a one-time
+  payment per Roblox account through PayPal or a card. Everything else stays free. Testers on the whitelist get it free.
+
 ## New in v0.30.2
 
 - **Fixed: wearing a saved outfit or character in the avatar editor.** With "Stack accessories" (or the no-limits settings) on, clicks on outfit tiles were caught by the extension, so the outfit never went on. Outfit and character tiles now always go straight to Roblox.

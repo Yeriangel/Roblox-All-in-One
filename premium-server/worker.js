@@ -9,10 +9,11 @@
 //   PRICE              price, e.g. "4.99"                                (text, default 4.99)
 //   CURRENCY           e.g. "USD"                                        (text, default USD)
 //   OWNER_IDS          Roblox user IDs that always have Premium, "1,2"   (text, optional)
-//   ADMIN_KEY          a long password for /admin/grant and /admin/revoke (secret, optional)
+//   ADMIN_KEY          a long password for the admin panel at /admin   (secret, optional)
 //   WEBHOOK_ID         PayPal webhook ID, removes Premium on refunds      (text, optional)
 //   APPLE_PAY_FILE     contents of PayPal's Apple Pay domain file         (secret, optional)
-// KV namespace binding: PREMIUM  (stores "premium:<robloxUserId>" -> purchase record)
+// KV namespace binding: PREMIUM  (stores "premium:<robloxUserId>" -> purchase, "wl:<robloxUserId>" -> whitelisted tester)
+// Whitelisted testers get every paid feature for free. Manage them at https://<your worker>/admin
 
 const FEATURE = 'sniper';
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -28,11 +29,14 @@ const cfg = (env) => ({
 const validUid = (u) => /^\d{1,15}$/.test(String(u || '')) && Number(u) > 0;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-async function isPremium(env, uid) {
-  if (cfg(env).owners.includes(String(uid))) return true;
+// Why an account has the paid features: 'owner', 'whitelist', 'paid', or null
+async function premiumReason(env, uid) {
+  if (cfg(env).owners.includes(String(uid))) return 'owner';
+  if (await env.PREMIUM.get('wl:' + uid)) return 'whitelist';
   const rec = await env.PREMIUM.get('premium:' + uid, 'json');
-  return !!(rec && !rec.revoked);
+  return rec && !rec.revoked ? 'paid' : null;
 }
+const isPremium = async (env, uid) => !!(await premiumReason(env, uid));
 
 async function robloxUser(uid) {
   const r = await fetch('https://users.roblox.com/v1/users/' + uid);
@@ -73,7 +77,9 @@ async function grantFromCapture(env, capture, orderId) {
   const key = 'premium:' + uid;
   const old = await env.PREMIUM.get(key, 'json');
   if (!old || old.revoked) {
-    await env.PREMIUM.put(key, JSON.stringify({ feature: FEATURE, orderId, captureId: capture.id, amount: c.price, currency: c.currency, at: Date.now(), live: c.live }));
+    const name = (await robloxUser(uid).catch(() => null))?.name || '';
+    await env.PREMIUM.put(key, JSON.stringify({ feature: FEATURE, orderId, captureId: capture.id, amount: c.price, currency: c.currency, at: Date.now(), live: c.live, name }),
+      { metadata: { name, at: Date.now(), amount: c.price + ' ' + c.currency } });
   }
   return { ok: true, uid };
 }
@@ -139,20 +145,161 @@ async function webhook(env, req) {
     }
     if (validUid(uid)) {
       const rec = await env.PREMIUM.get('premium:' + uid, 'json');
-      if (rec) await env.PREMIUM.put('premium:' + uid, JSON.stringify({ ...rec, revoked: event.event_type, revokedAt: Date.now() }));
+      if (rec) await env.PREMIUM.put('premium:' + uid, JSON.stringify({ ...rec, revoked: event.event_type, revokedAt: Date.now() }), { metadata: { name: rec.name || '', at: rec.at, revoked: event.event_type } });
     }
   }
   return json({ ok: true });
 }
 
-async function admin(env, req, url) {
-  if (!env.ADMIN_KEY || req.headers.get('authorization') !== 'Bearer ' + env.ADMIN_KEY) return json({ error: 'not allowed' }, 401);
-  const uid = url.searchParams.get('uid');
-  if (!validUid(uid)) return json({ error: 'add ?uid=<Roblox user ID>' }, 400);
-  if (url.pathname === '/admin/grant') await env.PREMIUM.put('premium:' + uid, JSON.stringify({ feature: FEATURE, manual: true, at: Date.now() }));
-  else if (url.pathname === '/admin/revoke') await env.PREMIUM.delete('premium:' + uid);
-  return json({ ok: true, uid, premium: await isPremium(env, uid) });
+// ---- Admin panel (/admin) and its API (/admin/api/*), protected by ADMIN_KEY ----
+const adminOk = (env, req) => !!env.ADMIN_KEY && String(env.ADMIN_KEY).length >= 12 && req.headers.get('authorization') === 'Bearer ' + env.ADMIN_KEY;
+
+async function headshots(ids) {
+  if (!ids.length) return {};
+  try {
+    const t = await (await fetch(`https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${ids.join(',')}&size=150x150&format=Png`)).json();
+    return Object.fromEntries((t.data || []).map((x) => [String(x.targetId), x.imageUrl || '']));
+  } catch { return {}; }
 }
+// Finds Roblox users by ID, exact username, or a part of a name
+async function searchRoblox(q) {
+  q = String(q || '').trim().replace(/^@/, '');
+  const found = new Map();
+  const add = (u) => { if (u && u.id && !found.has(String(u.id))) found.set(String(u.id), { id: String(u.id), name: u.name, displayName: u.displayName || u.name }); };
+  if (/^\d{1,15}$/.test(q)) add(await robloxUser(q).catch(() => null));
+  if (/^[A-Za-z0-9_]{3,20}$/.test(q)) {
+    const r = await fetch('https://users.roblox.com/v1/usernames/users', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ usernames: [q], excludeBannedUsers: false }) }).catch(() => null);
+    if (r?.ok) ((await r.json()).data || []).forEach(add);
+  }
+  if (q.length >= 3) {
+    const r = await fetch('https://users.roblox.com/v1/users/search?limit=10&keyword=' + encodeURIComponent(q)).catch(() => null);
+    if (r?.ok) ((await r.json()).data || []).forEach(add);
+  }
+  return [...found.values()].slice(0, 12);
+}
+async function listPrefix(env, prefix) {
+  const out = []; let cursor;
+  do {
+    const page = await env.PREMIUM.list({ prefix, cursor });
+    for (const k of page.keys) out.push({ id: k.name.slice(prefix.length), ...(k.metadata || {}) });
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor && out.length < 5000);
+  return out;
+}
+
+async function adminApi(env, req, url) {
+  if (!adminOk(env, req)) return json({ error: 'Wrong admin key.' }, 401);
+  const path = url.pathname.replace('/admin/api/', '');
+  const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+  const uid = String(body.uid || url.searchParams.get('uid') || '');
+  if (path === 'search') {
+    const users = await searchRoblox(url.searchParams.get('q'));
+    const pics = await headshots(users.map((u) => u.id));
+    const out = [];
+    for (const u of users) out.push({ ...u, avatar: pics[u.id] || '', reason: await premiumReason(env, u.id) });
+    return json({ users: out });
+  }
+  if (path === 'list') {
+    const c = cfg(env);
+    const [wl, paid] = await Promise.all([listPrefix(env, 'wl:'), listPrefix(env, 'premium:')]);
+    const pics = await headshots([...new Set([...wl, ...paid].map((x) => x.id).concat(c.owners))].slice(0, 100));
+    const pic = (x) => ({ ...x, avatar: pics[x.id] || '' });
+    const owners = await Promise.all(c.owners.slice(0, 20).map(async (id) => ({ id, ...((await robloxUser(id).catch(() => null)) || {}) , ...{ id } })));
+    return json({ whitelist: wl.map(pic), paid: paid.map(pic), owners: owners.map(pic), price: c.price, currency: c.currency, live: c.live });
+  }
+  if (!validUid(uid)) return json({ error: 'Missing Roblox user ID.' }, 400);
+  if (path === 'whitelist/add') {
+    const u = await robloxUser(uid);
+    if (!u) return json({ error: 'That Roblox account does not exist.' }, 404);
+    const note = String(body.note || '').slice(0, 100);
+    await env.PREMIUM.put('wl:' + uid, JSON.stringify({ name: u.name, displayName: u.displayName, note, at: Date.now() }), { metadata: { name: u.name, displayName: u.displayName, note, at: Date.now() } });
+    return json({ ok: true, uid, name: u.name });
+  }
+  if (path === 'whitelist/remove') { await env.PREMIUM.delete('wl:' + uid); return json({ ok: true, uid }); }
+  if (path === 'paid/revoke') { await env.PREMIUM.delete('premium:' + uid); return json({ ok: true, uid }); }
+  return json({ error: 'not found' }, 404);
+}
+
+function adminPage() {
+  return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Admin · Roblox All-in-One Premium</title><style>${CSS}${ADMIN_CSS}</style></head>
+<body><main class="wide">
+<div id="login"><h1>🔐 Premium admin</h1><p class="small">Type your ADMIN_KEY (from Cloudflare). It stays in this browser tab only.</p>
+<form id="lf"><input id="key" type="password" placeholder="Admin key" autocomplete="current-password"><button>Sign in</button></form><p id="lerr" class="small err"></p></div>
+<div id="app" hidden>
+  <div class="bar"><h1>🎯 Premium admin</h1><span id="mode" class="tag"></span><button id="out" class="ghost">Sign out</button></div>
+  <h2>Add a tester</h2>
+  <p class="small">Testers on the whitelist get every paid feature for free. Search by username, display name or user ID.</p>
+  <form id="sf"><input id="q" placeholder="Roblox username or ID" autocomplete="off"><button>Search</button></form>
+  <div id="results"></div>
+  <h2>Whitelist <span id="wlc" class="count"></span></h2><input id="filter" placeholder="Filter the lists…"><div id="wl"></div>
+  <h2>Paid <span id="pc" class="count"></span></h2><div id="paid"></div>
+  <h2>Owners</h2><p class="small">Set by OWNER_IDS in Cloudflare.</p><div id="owners"></div>
+</div>
+</main><script>${ADMIN_JS}</script></body></html>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' } });
+}
+const ADMIN_CSS = `
+main.wide{max-width:720px}h2{font-size:16px;margin:24px 0 6px}.count{color:#9aa0a6;font-weight:400}
+form{display:flex;gap:8px;margin:8px 0}input{flex:1;background:#111214;border:1px solid #2c2d31;color:#e8eaed;border-radius:8px;padding:9px 11px;font:inherit}
+#filter{width:100%;box-sizing:border-box;margin-bottom:8px}
+button{background:#3b82f6;color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+button.ghost{background:#2c2d31}button.red{background:#5c2626;color:#ffb4ab}button.green{background:#1f6b3a}
+.bar{display:flex;align-items:center;gap:10px}.bar h1{margin:0;flex:1}.tag{font-size:12px;padding:3px 8px;border-radius:99px;background:#2c2d31}.tag.live{background:#1f6b3a}.tag.test{background:#5a4610}
+.row{display:flex;align-items:center;gap:12px;padding:8px 10px;background:#232428;border-radius:10px;margin-bottom:6px}
+.row img{width:40px;height:40px;border-radius:50%;background:#2c2d31}.row .who2{flex:1;min-width:0}.row b{display:block}.row span{color:#9aa0a6;font-size:13px}
+.pill{font-size:12px;padding:2px 8px;border-radius:99px;background:#2c2d31;color:#cfd3d7}.pill.wl{background:#1d3b66}.pill.paid{background:#1f6b3a}.pill.owner{background:#5a4610}
+.empty{color:#9aa0a6;font-size:13px;padding:6px 2px}a{color:#7cc7ff}`;
+const ADMIN_JS = `
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var key = sessionStorage.getItem('raioAdminKey') || '';
+  var data = { whitelist: [], paid: [], owners: [] };
+  var api = function(path, body){ return fetch('/admin/api/' + path, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+    .then(function(r){ return r.json().then(function(d){ if (r.status === 401) { signOut('Wrong admin key.'); throw new Error(d.error); } if (!r.ok) throw new Error(d.error || ('Error ' + r.status)); return d; }); }); };
+  var el = function(tag, attrs, kids){ var n = document.createElement(tag); for (var k in (attrs||{})) { if (k === 'text') n.textContent = attrs[k]; else if (k.slice(0,2) === 'on') n.addEventListener(k.slice(2), attrs[k]); else n.setAttribute(k, attrs[k]); } (kids||[]).forEach(function(c){ if (c) n.append(c); }); return n; };
+  var when = function(t){ return t ? new Date(t).toLocaleDateString() : ''; };
+  var LABEL = { whitelist: ['wl', 'Tester'], paid: ['paid', 'Paid'], owner: ['owner', 'Owner'] };
+  function row(u, extra, action){
+    var lab = LABEL[u.reason];
+    return el('div', { class: 'row' }, [
+      el('img', { src: u.avatar || 'data:,', alt: '' }),
+      el('div', { class: 'who2' }, [ el('b', { text: (u.displayName || u.name || ('User ' + u.id)) }),
+        el('span', {}, [ el('a', { href: 'https://www.roblox.com/users/' + u.id + '/profile', target: '_blank', rel: 'noopener', text: '@' + (u.name || '?') }), document.createTextNode(' · ID ' + u.id + (extra ? ' · ' + extra : '')) ]) ]),
+      lab ? el('span', { class: 'pill ' + lab[0], text: lab[1] }) : null,
+      action ]);
+  }
+  function signOut(msg){ key = ''; sessionStorage.removeItem('raioAdminKey'); $('app').hidden = true; $('login').hidden = false; $('lerr').textContent = msg || ''; }
+  function draw(){
+    var f = $('filter').value.trim().toLowerCase();
+    var match = function(x){ return !f || [x.name, x.displayName, x.id, x.note].join(' ').toLowerCase().indexOf(f) >= 0; };
+    var wl = data.whitelist.filter(match), paid = data.paid.filter(match);
+    $('wlc').textContent = '(' + data.whitelist.length + ')'; $('pc').textContent = '(' + data.paid.length + ')';
+    $('wl').replaceChildren.apply($('wl'), wl.length ? wl.map(function(x){ return row(Object.assign({ reason: 'whitelist' }, x), (x.note ? '“' + x.note + '” · ' : '') + 'added ' + when(x.at),
+      el('button', { class: 'red', text: 'Remove', onclick: function(e){ if (!confirm('Remove @' + x.name + ' from the whitelist? They lose the paid features unless they paid.')) return; e.target.disabled = true;
+        api('whitelist/remove', { uid: x.id }).then(load).catch(function(err){ alert(err.message); e.target.disabled = false; }); } })); }) : [el('div', { class: 'empty', text: f ? 'No match.' : 'No testers yet. Search above to add one.' })]);
+    $('paid').replaceChildren.apply($('paid'), paid.length ? paid.map(function(x){ return row(Object.assign({ reason: x.revoked ? null : 'paid' }, x), (x.revoked ? 'REFUNDED · ' : '') + (x.amount || '') + ' · ' + when(x.at),
+      el('button', { class: 'ghost', text: 'Revoke', onclick: function(e){ if (!confirm('Take the paid features away from @' + (x.name || x.id) + '? Do this only after refunding them in PayPal.')) return; e.target.disabled = true;
+        api('paid/revoke', { uid: x.id }).then(load).catch(function(err){ alert(err.message); e.target.disabled = false; }); } })); }) : [el('div', { class: 'empty', text: f ? 'No match.' : 'No purchases yet.' })]);
+    $('owners').replaceChildren.apply($('owners'), data.owners.length ? data.owners.map(function(x){ return row(Object.assign({ reason: 'owner' }, x)); }) : [el('div', { class: 'empty', text: 'None.' })]);
+    $('mode').textContent = data.live ? 'LIVE · ' + data.price + ' ' + data.currency : 'TEST MODE · ' + data.price + ' ' + data.currency; $('mode').className = 'tag ' + (data.live ? 'live' : 'test');
+  }
+  function load(){ return api('list').then(function(d){ data = d; $('login').hidden = true; $('app').hidden = false; draw(); }); }
+  $('lf').onsubmit = function(e){ e.preventDefault(); key = $('key').value.trim(); sessionStorage.setItem('raioAdminKey', key); load().catch(function(err){ $('lerr').textContent = err.message; }); };
+  $('out').onclick = function(){ signOut(); };
+  $('filter').oninput = draw;
+  $('sf').onsubmit = function(e){
+    e.preventDefault(); var q = $('q').value.trim(); if (!q) return;
+    $('results').replaceChildren(el('div', { class: 'empty', text: 'Searching…' }));
+    api('search?q=' + encodeURIComponent(q)).then(function(d){
+      $('results').replaceChildren.apply($('results'), d.users.length ? d.users.map(function(u){
+        var btn = u.reason === 'whitelist' ? el('button', { class: 'ghost', text: 'On whitelist', disabled: '' })
+          : el('button', { class: 'green', text: '+ Add tester', onclick: function(){ var note = prompt('Note (optional), e.g. "beta tester":', '') ; if (note === null) return; btn.disabled = true;
+            api('whitelist/add', { uid: u.id, note: note }).then(function(){ btn.textContent = '✓ Added'; return load(); }).catch(function(err){ alert(err.message); btn.disabled = false; }); } });
+        return row(u, '', btn); }) : [el('div', { class: 'empty', text: 'No Roblox users found for “' + q + '”. Try the exact username or the user ID.' })]);
+    }).catch(function(err){ $('results').replaceChildren(el('div', { class: 'empty', text: err.message })); });
+  };
+  if (key) load().catch(function(){});
+})();`;
 
 // ---- checkout page ----
 async function buyPage(env, url) {
@@ -288,13 +435,15 @@ export default {
         const uid = url.searchParams.get('uid');
         if (!validUid(uid)) return json({ error: 'add ?uid=<Roblox user ID>' }, 400);
         const c = cfg(env);
-        return json({ uid: String(uid), premium: await isPremium(env, uid), features: [FEATURE], price: c.price, currency: c.currency });
+        const reason = await premiumReason(env, uid);
+        return json({ uid: String(uid), premium: !!reason, reason, features: [FEATURE], price: c.price, currency: c.currency });
       }
       if (url.pathname === '/buy' && req.method === 'GET') return await buyPage(env, url);
       if (url.pathname === '/api/order' && req.method === 'POST') return await createOrder(env, req);
       if (url.pathname === '/api/capture' && req.method === 'POST') return await captureOrder(env, req);
       if (url.pathname === '/paypal/webhook' && req.method === 'POST') return await webhook(env, req);
-      if (url.pathname.startsWith('/admin/') && req.method === 'POST') return await admin(env, req, url);
+      if (url.pathname === '/admin' || url.pathname === '/admin/') return adminPage();
+      if (url.pathname.startsWith('/admin/api/')) return await adminApi(env, req, url);
       if (url.pathname === '/.well-known/apple-developer-merchantid-domain-association' && env.APPLE_PAY_FILE) return new Response(env.APPLE_PAY_FILE, { headers: { 'content-type': 'text/plain' } });
       if (url.pathname === '/') return new Response('Roblox All-in-One Premium server is running.', { headers: { 'content-type': 'text/plain' } });
       return json({ error: 'not found' }, 404);

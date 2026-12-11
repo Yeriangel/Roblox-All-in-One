@@ -37,7 +37,7 @@ In the worker, open **Settings** → **Variables and Secrets** → **Add**:
 | `PRICE` | Text | e.g. `4.99` |
 | `CURRENCY` | Text | e.g. `USD` |
 | `OWNER_IDS` | Text | your own Roblox user ID(s), so you never pay, e.g. `12345,67890` |
-| `ADMIN_KEY` | **Secret** | any long password, used to unlock people by hand |
+| `ADMIN_KEY` | **Secret** | a long password (12+ characters) for the admin panel |
 
 Open `https://raio-premium.<your-name>.workers.dev/`. It should say **"Premium server is running."**
 
@@ -67,15 +67,15 @@ Apple needs to verify your checkout address:
 
 Apple Pay only shows in Safari on an iPhone, iPad or Mac.
 
-## Unlock or lock someone by hand
-Run these in PowerShell, using your worker address and `ADMIN_KEY`:
-
-```powershell
-Invoke-RestMethod -Method Post -Uri "https://raio-premium.<your-name>.workers.dev/admin/grant?uid=12345" -Headers @{Authorization="Bearer YOUR_ADMIN_KEY"}
-```
-```powershell
-Invoke-RestMethod -Method Post -Uri "https://raio-premium.<your-name>.workers.dev/admin/revoke?uid=12345" -Headers @{Authorization="Bearer YOUR_ADMIN_KEY"}
-```
+## Admin panel: testers (whitelist)
+Open `https://raio-premium.<your-name>.workers.dev/admin` and sign in with your `ADMIN_KEY` (12+ characters).
+- **Add a tester:** search a Roblox username, display name or user ID, then click **+ Add tester**. You can add an optional note.
+  Testers get every paid feature for free, right away. (The extension re-checks within 6 hours, or at once when they
+  click "I paid, check again".)
+- **Whitelist:** everyone you added, with a **Remove** button.
+- **Paid:** everyone who bought it, with the amount and date. **Revoke** takes it away, for example after you
+  refund someone in PayPal. With the webhook from step 6, refunds are revoked automatically.
+- **Owners:** the IDs in `OWNER_IDS`.
 
 ## Good to know
 - **Fees:** PayPal takes a fee from each payment (a few percent plus a small fixed amount, depending on your country).

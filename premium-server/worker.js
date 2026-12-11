@@ -355,6 +355,41 @@ The Sniper only works while the extension runs, and Roblox may change its site a
 <script>${CLIENT_JS}</script>`);
 }
 
+// Privacy policy for the Chrome Web Store listing (the store asks for a public link)
+function privacyPage() {
+  const body = `<h1>Privacy policy</h1>
+<p class="muted">Roblox All-in-One browser extension · last updated 12 December 2026</p>
+<p>Roblox All-in-One is an unofficial extension. It is not made by, endorsed by or connected to Roblox Corporation.</p>
+<h2>The short version</h2>
+<p>The extension has no accounts of its own, no ads and no tracking or analytics. What it saves stays in your browser. Nothing is sold or shared for advertising.</p>
+<h2>What stays on your computer</h2>
+<ul>
+<li><b>Settings</b>, such as which features are on. They are saved in your browser and may sync to your other computers through your browser's own sync.</li>
+<li><b>Saved accounts</b> (the account switcher, only if you use it). To switch accounts, the extension saves the Roblox sign-in cookie of each account you add, in your browser's extension storage on this computer. You can lock them with a PIN, which encrypts them. They are never sent to us or anyone else; they are only used to sign you in to roblox.com when you click Switch. While accounts are saved, the extension asks Roblox every minute or so whether each one is online, to show it in the list.</li>
+<li><b>Lists and history you create</b>: favorites, notes, friend history, trade logs and similar data. These stay in your browser.</li>
+<li><b>Friend stats</b>: if you use "find first chat dates", the extension reads your Roblox chats with your friends through Roblox, only to find the date of the first message. It keeps the dates, not the messages, in your browser.</li>
+</ul>
+<p>Removing the extension deletes all of this. An <b>encrypted backup</b> you export contains your saved accounts, including their sign-in cookies, locked with the password you choose. It is a file on your computer that only you control; keep it private.</p>
+<h2>Who the extension talks to</h2>
+<ul>
+<li><b>Roblox</b> (roblox.com, rbxcdn.com): to show and change things on the Roblox website for you, using your own Roblox sign-in, the same way the website does.</li>
+<li><b>Rolimons</b> (rolimons.com): to read public item values. No personal data is sent.</li>
+<li><b>ipwho.is</b>: to look up which city a Roblox game server is in, and your own approximate location (city level, from your IP address) to measure how far each server is. The location is used on the spot and not saved or sent anywhere else.</li>
+<li><b>Our Premium server</b> (raio-premium.mosherendi.workers.dev): only for the paid Sniper. It receives your Roblox user ID to check whether that account has unlocked it, and stores the user ID, Roblox name and payment record after a purchase.</li>
+<li><b>PayPal</b>: if you buy the Sniper, you pay on PayPal's own checkout (PayPal, card, or Google Pay and Apple Pay where offered), under PayPal's privacy policy. We never see your card or PayPal login.</li>
+<li><b>Roblox Account Manager</b>, a program on your own computer, only if you turn that option on. It is reached at localhost.</li>
+</ul>
+<h2>Your choices</h2>
+<p>Every feature can be turned off in the extension's settings. To have your Premium record deleted, contact us with your Roblox user ID.</p>
+<h2>Children</h2>
+<p>The extension does not knowingly collect personal information from children. The Premium server only keeps a Roblox user ID, name and payment record.</p>
+<h2>Contact</h2>
+<p>Use the contact email shown on the extension's Chrome Web Store page.</p>`;
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy policy · Roblox All-in-One</title><style>${CSS}h2{font-size:17px;margin:22px 0 6px}ul{padding-left:20px}li{margin:6px 0}.muted{opacity:.7}</style></head><body><main>${body}</main></body></html>`,
+    { headers: { 'content-type': 'text/html; charset=utf-8' } });
+}
+
 const CSS = `
 body{margin:0;background:#111214;color:#e8eaed;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:440px;margin:40px auto;padding:28px;background:#1b1c1f;border:1px solid #2c2d31;border-radius:14px}
@@ -455,6 +490,7 @@ export default {
       if (url.pathname === '/api/order' && req.method === 'POST') return await createOrder(env, req);
       if (url.pathname === '/api/capture' && req.method === 'POST') return await captureOrder(env, req);
       if (url.pathname === '/paypal/webhook' && req.method === 'POST') return await webhook(env, req);
+      if (url.pathname === '/privacy' || url.pathname === '/privacy/') return privacyPage();
       if (url.pathname === '/admin' || url.pathname === '/admin/') return adminPage();
       if (url.pathname.startsWith('/admin/api/')) return await adminApi(env, req, url);
       if (url.pathname === '/.well-known/apple-developer-merchantid-domain-association' && env.APPLE_PAY_FILE) return new Response(env.APPLE_PAY_FILE, { headers: { 'content-type': 'text/plain' } });

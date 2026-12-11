@@ -88,6 +88,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           for (const x of t.data || []) if (x.imageUrl) heads[x.targetId] = x.imageUrl;
         }
         reply({ ok: true, users, heads });
+      // STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
       } else if (msg.type === 'update:check') {
         reply({ ok: true, info: await checkUpdate(true) });
       } else if (msg.type === 'update:disk') {
@@ -101,6 +102,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const r = await updaterCall({ cmd: 'update' });
         reply(r);
         if (r.ok && r.updated) setTimeout(() => chrome.runtime.reload(), 400);
+      // STORE-STRIP-END
       } else if (msg.type === 'friends:byMe' && Number(msg.userId) > 0) {
         // Fast Unfriend: remember who you removed yourself, so the next check logs it as yours, not as theirs
         const { friendByMe = {} } = await chrome.storage.local.get('friendByMe');
@@ -199,6 +201,7 @@ async function buildMenusNow() {
 chrome.runtime.onInstalled.addListener(buildMenus);
 chrome.runtime.onStartup.addListener(buildMenus);
 
+// STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
 // ---- Updates: new versions are published as GitHub releases ----
 // The check reads the latest release (public, no sign-in). Installing needs the small updater helper
 // (updater/Install updater.cmd), because an extension can't write to its own folder.
@@ -206,7 +209,9 @@ const UPDATE_REPO = 'Yeriangel/Roblox-All-in-One';
 const UPDATE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
 const UPDATE_HOST = 'com.raio.updater';
 const isNewer = RAIO_FEATURES.isNewer;
+const STORE = RAIO_FEATURES.STORE; // Chrome Web Store copy: the store updates it
 async function checkUpdate(manual) {
+  if (STORE) throw new Error('Updates come from the Chrome Web Store.');
   const current = chrome.runtime.getManifest().version;
   const prev = (await chrome.storage.local.get('updateInfo')).updateInfo || {};
   let r;
@@ -252,6 +257,7 @@ async function checkUpdate(manual) {
 // Files replaced by hand (or by the helper) while the browser runs: the old code keeps running until a reload.
 // The folder's manifest is read from disk, so a newer version there means "reload now".
 async function diskVersionCheck() {
+  if (STORE) return false;
   try {
     const disk = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
     if (disk?.name === chrome.runtime.getManifest().name && isNewer(disk.version, chrome.runtime.getManifest().version)) {
@@ -262,6 +268,7 @@ async function diskVersionCheck() {
   return false;
 }
 async function updaterCall(message) {
+  if (STORE) return { ok: false, installed: false, error: 'Updates come from the Chrome Web Store.' };
   try {
     const r = await chrome.runtime.sendNativeMessage(UPDATE_HOST, message);
     return r && typeof r === 'object' ? { installed: true, ...r } : { ok: false, installed: true, error: 'The updater helper gave no answer.' };
@@ -272,15 +279,18 @@ async function updaterCall(message) {
   }
 }
 chrome.alarms.clear('raio-update'); // was every 6 hours; now every 2 hours
-ensureAlarm('raio-updates', { periodInMinutes: 120, delayInMinutes: 2 });
-ensureAlarm('raio-diskver', { periodInMinutes: 1 });
+if (STORE) { chrome.alarms.clear('raio-updates'); chrome.alarms.clear('raio-diskver'); }
+else {
+  ensureAlarm('raio-updates', { periodInMinutes: 120, delayInMinutes: 2 });
+  ensureAlarm('raio-diskver', { periodInMinutes: 1 });
+}
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name === 'raio-diskver') return diskVersionCheck();
   if (a.name !== 'raio-updates') return;
   const cfg = await RAIO_FEATURES.loadSettings();
   if (cfg.updateCheck) checkUpdate(false).catch(() => {});
 });
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create('raio-updates', { periodInMinutes: 120, delayInMinutes: 1 }));
+chrome.runtime.onStartup.addListener(() => { if (!STORE) chrome.alarms.create('raio-updates', { periodInMinutes: 120, delayInMinutes: 1 }); });
 chrome.runtime.onInstalled.addListener(async (d) => {
   // After an update, forget the old "update available" note
   if (d.reason !== 'update') return;
@@ -291,6 +301,7 @@ chrome.runtime.onInstalled.addListener(async (d) => {
   if (j) await chrome.storage.local.remove('updateJustInstalled');
   if (updateInfo) await chrome.storage.local.set({ updateInfo: { ...updateInfo, current: chrome.runtime.getManifest().version, available: isNewer(updateInfo.latest, chrome.runtime.getManifest().version) } });
 });
+// STORE-STRIP-END
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'sync' && c.settings) buildMenus(); });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -957,6 +968,7 @@ chrome.notifications.onButtonClicked.addListener(async (id) => {
   if (notifLinks[id]?.join) chrome.tabs.create({ url: notifLinks[id].join }); // Roblox's own "start game" page launches the game
 });
 
+// STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
 // ---- Claude Code bridge (read-only) ----
 // When "Connect Claude Code" is on, connect to the local bridge (claude-bridge/server.js, started by
 // Claude Code) on 127.0.0.1 and answer its questions about the user's trades and item values.
@@ -1100,6 +1112,7 @@ async function bridgeHandle(method, p) {
   }
   throw new Error('Unknown request ' + method);
 }
+// STORE-STRIP-END
 
 // ---- Fast join: remember each account's last server (public or private) ----
 async function saveLastPlayed(userId, rec) {

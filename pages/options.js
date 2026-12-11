@@ -91,13 +91,13 @@ function render() {
         h('div', { class: 'txt' }, h('b', {}, 'Account Manager'), h('p', {}, 'Save up to 200 Roblox accounts and switch between them in one click. Also available from the extension popup.')),
         h('a', { class: 'filebtn', href: 'accounts.html' }, 'Open Account Manager')));
     }
-    if (cat.id === 'general' && card('updates update check for updates check now version new version download release install updater helper')) extras.push(updatesCard());
+    if (cat.id === 'general' && !self.RAIO_FEATURES.STORE && card('updates update check for updates check now version new version download release install updater helper')) extras.push(updatesCard()); // STORE-STRIP-LINE
     if (cat.id === 'games' && card('game library games played history')) extras.push(libraryCard());
     if (cat.id === 'profiles' && card('friend history friends unfriended unfriend friend stats new friends')) extras.push(friendsCard());
     if (cat.id === 'developer' && settings.diagnostics !== false && card('diagnostics run checks test connection')) extras.push(diagCard());
     if (cat.id === 'economy' && card('robux economy dashboard transactions spending pending csv')) extras.push(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Robux & Economy dashboard'), h('p', {}, 'Totals, pending Robux, spending by experience and month, transactions with filters and CSV export.')), h('a', { class: 'filebtn', href: 'economy.html' }, 'Open dashboard')));
     if (cat.id === 'detector' && card('limited detector new limiteds detector')) extras.push(detectorCard());
-    if (cat.id === 'trading' && card('claude bridge claude trades connect')) extras.push(claudeCard());
+    if (cat.id === 'trading' && card('claude bridge claude trades connect')) extras.push(claudeCard()); // STORE-STRIP-LINE
     if (cat.id === 'trading' && card('trade center trades decline value calculator')) extras.push(h('div', { class: 'card' }, h('div', { class: 'txt' }, h('b', {}, 'Trade Center'), h('p', {}, 'Your trades with values and win/loss, decline and bulk decline, value calculator, auto-decline log.')), h('a', { class: 'filebtn', href: 'trades.html' }, 'Open Trade Center')));
     if (q && !live.length && !planned.length && !extras.length) continue;
     nav.append(h('a', { href: '#' + cat.id }, cat.name, h('small', {}, String(live.length))));
@@ -129,6 +129,7 @@ function render() {
 
 let library = { bookmarks: {}, playtime: {}, playtimeLast: {}, playtimeByUser: {}, gameNotes: {}, gameNoteNames: {}, accounts: [], friendWatch: {} };
 let ptAccount = ''; // '' = this browser, all time; otherwise a user ID
+// STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
 // Setup steps + live status for the Claude Code bridge
 function claudeCard() {
   const cmd = 'claude mcp add roblox-trades --scope user -- node "<extension folder>\\claude-bridge\\server.js"';
@@ -148,7 +149,9 @@ function claudeCard() {
     status),
     h('button', { class: 'filebtn', type: 'button', onclick: () => navigator.clipboard.writeText(cmd) }, 'Copy command'));
 }
+// STORE-STRIP-END
 
+// STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
 // Updates: current and newest version, Check now, one-click Update now (needs the updater helper), manual steps
 let updHelper = null;
 function updatesCard() {
@@ -199,6 +202,7 @@ function updatesCard() {
   if (location.hash === '#updates') setTimeout(() => document.getElementById('updates')?.scrollIntoView({ block: 'start' }), 50);
   return box;
 }
+// STORE-STRIP-END
 
 // Limited Detector: what it watches, the last check, recent alerts, Check now / Test alert
 function detectorCard() {

@@ -177,8 +177,10 @@ document.getElementById('tradecenter').onclick = () => chrome.tabs.create({ url:
 document.getElementById('friendstats').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('pages/friends.html') });
 document.getElementById('economy').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('pages/economy.html') });
 
+// STORE-STRIP-START (left out of the Chrome Web Store build by tools/build-store.mjs)
 // Update card: shown when a newer version is on GitHub (found by the background check every 6 hours)
 (async () => {
+  if (self.RAIO_FEATURES.STORE) return; // the Chrome Web Store updates store copies
   send({ type: 'update:disk' }); // files replaced by hand? the background restarts the extension
   const { updateInfo: u, updateDismissed } = await chrome.storage.local.get(['updateInfo', 'updateDismissed']);
   const cur = chrome.runtime.getManifest().version;
@@ -212,6 +214,7 @@ document.getElementById('economy').onclick = () => chrome.tabs.create({ url: chr
 
 // One-time hint until the updater helper is set up (without it, updates can't install themselves)
 (async () => {
+  if (self.RAIO_FEATURES.STORE) return;
   const { settings } = await chrome.storage.sync.get('settings');
   if ({ ...self.RAIO_FEATURES.DEFAULTS, ...(settings || {}) }.updateAuto === false) return;
   let { updaterStatus: st, updHintHidden } = await chrome.storage.local.get(['updaterStatus', 'updHintHidden']);
@@ -222,3 +225,4 @@ document.getElementById('economy').onclick = () => chrome.tabs.create({ url: chr
   box.hidden = false;
   box.querySelector('button').onclick = async () => { box.hidden = true; await chrome.storage.local.set({ updHintHidden: true }); };
 })();
+// STORE-STRIP-END

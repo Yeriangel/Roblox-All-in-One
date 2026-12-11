@@ -186,6 +186,12 @@
     ]
   };
 
+  // Chrome Web Store copies are updated by the store, so they have no GitHub update check, no updater helper and no Claude bridge.
+  // tools/build-store.mjs sets STORE_BUILD to true; a store install also gets an update_url in its manifest.
+  const STORE_BUILD = false;
+  const STORE = STORE_BUILD || !!(typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().update_url);
+  const STORE_HIDDEN = ['updateCheck', 'updateAuto', 'claudeBridge', 'claudeToken']; // the Claude bridge server isn't in store copies
+  if (STORE) for (let i = LIVE.length - 1; i >= 0; i--) if (STORE_HIDDEN.includes(LIVE[i][0])) LIVE.splice(i, 1);
   const DEFAULTS = {};
   for (const f of LIVE) DEFAULTS[f[0]] = f[4];
 
@@ -222,5 +228,5 @@
   // Paid features. `server` is the address of your Premium server (premium-server/SETUP.md), for example
   // 'https://raio-premium.yourname.workers.dev'. While it is empty, every feature is free.
   const PREMIUM = { server: 'https://raio-premium.mosherendi.workers.dev', features: ['limitedDetector'] };
-  root.RAIO_FEATURES = { CATEGORIES, LIVE, PLANNED, DEFAULTS, LOCAL_KEYS, PREMIUM, loadSettings, saveSettings, changedSettings, isNewer };
+  root.RAIO_FEATURES = { CATEGORIES, LIVE, PLANNED, DEFAULTS, LOCAL_KEYS, PREMIUM, STORE, loadSettings, saveSettings, changedSettings, isNewer };
 })(typeof self !== 'undefined' ? self : this);

@@ -39,6 +39,13 @@ The dashboard lists every planned feature from the other extensions under its ca
 
 Saved logins (session cookies) are stored only in this browser profile. Anyone who can use this browser profile can switch into them. Don't click **Log out** on roblox.com for a saved account: that ends its session and you'd need to add it again.
 
+## New in v0.29.2
+
+- **Hover try-on works for bundles.** Hovering a bundle (body, head, shoes…) shows it on your avatar: its parts replace the ones you wear, and your other items stay.
+- **Emotes and animations no longer show "HTTP 400".** Roblox's renderer can't put them on an avatar, and a still picture can't show movement, so the card shows Roblox's own picture of the item with a short note. Items Roblox refuses to render get the same fallback instead of an error.
+- Trying on a shirt, pants, face, head or body part now replaces the one you wear, like the avatar editor does.
+- Card names no longer start with "Add".
+
 ## New in v0.29.1
 
 - **Updates install by themselves.** Once the updater helper is set up (double-click `updater\Install updater.cmd`, one time), a new version downloads and installs on its own, and the extension restarts with a notification saying it updated. Turn off **Install updates automatically** in Settings → General to click **Update now** yourself instead.

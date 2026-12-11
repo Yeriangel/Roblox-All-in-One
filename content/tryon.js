@@ -18,35 +18,83 @@
   const hex = (h) => '#' + String(h || 'F8F8F8').replace('#', '');
 
   // ---- render an avatar definition with Roblox's own renderer ----
-  const renders = new Map(); // assetId -> { at, p: Promise<imageUrl> }
-  function renderWith(assetId) {
-    const hit = renders.get(assetId);
+  // Item types you can only wear one of: trying one on replaces the one you wear
+  const ONE_SLOT = new Set([2, 11, 12, 17, 18, 27, 28, 29, 30, 31, 48, 50, 51, 52, 53, 54, 55, 56, 79]);
+  const MOVES = new Set([48, 50, 51, 52, 53, 54, 55, 56, 61]); // animations and emotes: a still picture can't show them
+  // Roblox's own picture of an item or bundle (public, no sign-in)
+  async function ownPicture(kind, id) {
+    const url = kind === 'bundle'
+      ? `https://thumbnails.roblox.com/v1/bundles/thumbnails?bundleIds=${id}&size=420x420&format=Png`
+      : `https://thumbnails.roblox.com/v1/assets?assetIds=${id}&size=420x420&format=Png`;
+    for (let i = 0; i < 6; i++) {
+      const j = await (await fetch(url)).json().catch(() => ({}));
+      const t = j.data?.[0];
+      if (t?.state === 'Completed' && t.imageUrl) return t.imageUrl;
+      if (t?.state === 'Blocked' || t?.state === 'Error') break;
+      await sleep(1200);
+    }
+    throw new Error('Roblox has no picture of this item.');
+  }
+  // What to put on your avatar: [{ id, type }] (one asset, or every asset in a bundle)
+  async function partsOf(kind, id) {
+    if (kind !== 'bundle') return [{ id, type: await assetType(id) }];
+    const r = await fetch(`https://catalog.roblox.com/v1/bundles/${id}/details`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    return (d.items || []).filter((i) => i.type === 'Asset').map((i) => ({ id: i.id, type: i.assetType || 0 }));
+  }
+  async function renderAvatar(add) {
+    const av = await myAvatar();
+    const replace = new Set(add.map((p) => p.type).filter((t) => ONE_SLOT.has(t)));
+    // A dynamic head replaces the classic head and face, and the other way round
+    if (replace.has(79)) { replace.add(17); replace.add(18); }
+    if (replace.has(17) || replace.has(18)) replace.add(79);
+    const keep = av.assets.filter((a) => !replace.has(a.assetType?.id) && !add.some((p) => p.id === a.id));
+    const c = av.bodyColor3s || {};
+    const body = {
+      thumbnailConfig: { thumbnailId: 1, thumbnailType: '2d', size: '420x420' },
+      avatarDefinition: {
+        assets: [...keep.map((a) => (a.meta ? { id: a.id, meta: a.meta } : { id: a.id })), ...add.map((p) => ({ id: p.id }))],
+        bodyColors: { headColor: hex(c.headColor3), torsoColor: hex(c.torsoColor3), leftArmColor: hex(c.leftArmColor3), rightArmColor: hex(c.rightArmColor3), leftLegColor: hex(c.leftLegColor3), rightLegColor: hex(c.rightLegColor3) },
+        scales: av.scales,
+        playerAvatarType: { playerAvatarType: av.playerAvatarType }
+      }
+    };
+    for (let i = 0; i < 12; i++) {
+      let j;
+      try { j = await RAIO.post(`${AV}/v1/avatar/render`, body); }
+      catch (e) { if (/429/.test(e.message)) { await sleep(2500); continue; } throw Object.assign(new Error(e.message), { refused: true }); }
+      if (j.state === 'Completed' && j.imageUrl) return j.imageUrl;
+      if (j.state === 'Blocked' || j.state === 'Error') throw Object.assign(new Error('blocked'), { refused: true });
+      await sleep(1500);
+    }
+    throw new Error('Roblox took too long to render. Hover again in a moment.');
+  }
+  // Returns { url, note }: your avatar wearing it, or Roblox's own picture with a note saying why
+  const renders = new Map(); // 'asset:1' / 'bundle:2' -> { at, p }
+  function renderWith(id, kind = 'asset') {
+    const key = kind + ':' + id;
+    const hit = renders.get(key);
     if (hit && Date.now() - hit.at < 60000) return hit.p; // re-render after a minute (your avatar may have changed)
     const p = (async () => {
+      const parts = await partsOf(kind, id);
       const av = await myAvatar();
-      if (av.assets.some((a) => a.id === assetId)) throw new Error('You are already wearing this.');
-      const c = av.bodyColor3s || {};
-      const body = {
-        thumbnailConfig: { thumbnailId: 1, thumbnailType: '2d', size: '420x420' },
-        avatarDefinition: {
-          assets: [...av.assets.map((a) => (a.meta ? { id: a.id, meta: a.meta } : { id: a.id })), { id: assetId }],
-          bodyColors: { headColor: hex(c.headColor3), torsoColor: hex(c.torsoColor3), leftArmColor: hex(c.leftArmColor3), rightArmColor: hex(c.rightArmColor3), leftLegColor: hex(c.leftLegColor3), rightLegColor: hex(c.rightLegColor3) },
-          scales: av.scales,
-          playerAvatarType: { playerAvatarType: av.playerAvatarType }
-        }
-      };
-      for (let i = 0; i < 12; i++) {
-        let j;
-        try { j = await RAIO.post(`${AV}/v1/avatar/render`, body); }
-        catch (e) { if (/429/.test(e.message)) { await sleep(2500); continue; } throw new Error('Roblox could not render this item (' + e.message + ').'); }
-        if (j.state === 'Completed' && j.imageUrl) return j.imageUrl;
-        if (j.state === 'Blocked' || j.state === 'Error') throw new Error('Roblox can\'t show this item on your avatar.');
-        await sleep(1500);
+      if (kind !== 'bundle' && av.assets.some((a) => a.id === id)) return { url: await ownPicture(kind, id), note: 'You are already wearing this.' };
+      const wearable = parts.filter((x) => !MOVES.has(x.type));
+      if (!wearable.length) {
+        const emote = parts.some((x) => x.type === 61);
+        return { url: await ownPicture(kind, id), note: (emote ? 'Emotes' : 'Animations') + ' only move in experiences, so they can\'t be shown on your avatar in a picture. This is Roblox\'s own picture of it.' };
       }
-      throw new Error('Roblox took too long to render. Hover again in a moment.');
+      try {
+        const url = await renderAvatar(wearable);
+        return { url, note: wearable.length < parts.length ? 'Shown on your avatar without its animations (a picture can\'t move).' : '' };
+      } catch (e) {
+        if (!e.refused) throw e;
+        return { url: await ownPicture(kind, id), note: 'Roblox couldn\'t put this on your avatar, so this is its own picture of it.' };
+      }
     })();
-    renders.set(assetId, { at: Date.now(), p });
-    p.catch(() => renders.delete(assetId));
+    renders.set(key, { at: Date.now(), p });
+    p.catch(() => renders.delete(key));
     return p;
   }
 
@@ -64,16 +112,31 @@
     const m = /\/(?:catalog|marketplace\/asset)\/(\d+)/i.exec(a?.getAttribute('href') || '');
     return m ? Number(m[1]) : 0;
   }
+  function bundleId(a) {
+    const m = /\/(?:bundles|marketplace\/bundle)\/(\d+)/i.exec(a?.getAttribute('href') || '');
+    return m ? Number(m[1]) : 0;
+  }
+  // Card names: the title, else the name text without button labels like "Add"
+  function cardTitle(a) {
+    const t = a.getAttribute('title') || a.querySelector('[title]')?.getAttribute('title');
+    if (t) return t.trim().slice(0, 80);
+    const named = a.querySelector('[class*="name" i]')?.textContent || a.querySelector('img[alt]')?.getAttribute('alt');
+    if (named && named.trim()) return named.trim().slice(0, 80);
+    const lines = (a.innerText || a.textContent || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^(add|remove|wear|try on|buy|limited|\d[\d,.]*k?\+?)$/i.test(l));
+    return (lines[0] || '').replace(/^(add|remove)(?=\S)/i, '').slice(0, 80);
+  }
 
-  async function showFor(id, name) {
-    hoverId = id;
-    card.replaceChildren(el('div', { class: 'raio-tryon-img' }, el('div', { class: 'raio-muted raio-small' }, 'Trying it on…')), el('div', { class: 'raio-small raio-tryon-name' }, name || 'Item ' + id));
+  async function showFor(id, name, kind = 'asset') {
+    const key = kind + ':' + id;
+    hoverId = key;
+    card.replaceChildren(el('div', { class: 'raio-tryon-img' }, el('div', { class: 'raio-muted raio-small' }, 'Trying it on…')), el('div', { class: 'raio-small raio-tryon-name' }, name || (kind === 'bundle' ? 'Bundle ' : 'Item ') + id));
     card.style.display = ''; place();
     try {
-      const url = await renderWith(id);
-      if (hoverId !== id) return;
-      card.firstChild.replaceChildren(el('img', { src: url, alt: '' }));
-    } catch (e) { if (hoverId === id) card.firstChild.replaceChildren(el('div', { class: 'raio-muted raio-small' }, e.message)); }
+      const r = await renderWith(id, kind);
+      if (hoverId !== key) return;
+      card.firstChild.replaceChildren(el('img', { src: r.url, alt: '' }));
+      if (r.note) card.append(el('div', { class: 'raio-small raio-muted raio-tryon-note' }, r.note));
+    } catch (e) { if (hoverId === key) card.firstChild.replaceChildren(el('div', { class: 'raio-muted raio-small' }, /^HTTP|fetch/i.test(e.message) ? 'Roblox could not load this item (' + e.message + '). Hover again in a moment.' : e.message)); }
   }
 
   function initHover() {
@@ -81,14 +144,14 @@
     document.addEventListener('mouseover', (e) => {
       if (!RAIO.on('hoverTryOn') || !RAIO.myUserId()) return;
       const a = e.target.closest?.('a[href]');
-      const id = linkId(a);
+      const bid = bundleId(a), id = bid || linkId(a), kind = bid ? 'bundle' : 'asset';
       if (!id || a.closest('.raio-tryon, .raio-panel-head, .raio-dl-box, .raio-avside, .raio-outfit-detail')) return;
-      if (id === hoverId) return;
+      if (kind + ':' + id === hoverId) return;
       clearTimeout(hoverTimer);
       // only item cards (with a picture), not plain text links
       if (!a.querySelector('img') && !a.closest('.item-card, .catalog-item-container, .raio-inv-card, [class*="item-card"]')) return;
-      const name = a.getAttribute('title') || a.textContent.trim().split('\n')[0].slice(0, 60);
-      hoverTimer = setTimeout(() => showFor(id, name), Number(RAIO.settings.hoverTryOnDelay) || 600);
+      const name = cardTitle(a);
+      hoverTimer = setTimeout(() => showFor(id, name, kind), Number(RAIO.settings.hoverTryOnDelay) || 600);
     }, true);
     document.addEventListener('mouseout', (e) => {
       const a = e.target.closest?.('a[href]');

@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Accounts</title>
+  <link rel="stylesheet" href="switcher.css">
+</head>
+<body>
+  <header>
+    <b>◆ Accounts</b>
+    <span id="count"></span>
+  </header>
+  <input id="search" type="search" placeholder="Search accounts…" autocomplete="off">
+  <div id="list"></div>
+  <form id="pin" hidden>
+    <div>Saved logins are locked. Enter your PIN:</div>
+    <input name="pin" type="password" autocomplete="off">
+    <button class="primary">Unlock</button>
+    <div id="pinErr" class="err"></div>
+  </form>
+  <div id="msg"></div>
+  <footer>
+    <button id="add" class="primary">Add / update current account</button>
+    <div class="row">
+      <button id="addNew">Sign in another account</button>
+      <button id="manage">Manage all ↗</button>
+    </div>
+  </footer>
+  <script src="switcher.js"></script>
+</body>
+</html>

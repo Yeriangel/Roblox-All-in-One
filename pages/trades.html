@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Trade Center — Roblox All-in-One</title>
+  <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="trades.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><span>◆</span> Trade Center</div>
+    <nav id="tabs">
+      <a href="#" data-tab="Inbound" class="active">Inbound <small id="c-Inbound"></small></a>
+      <a href="#" data-tab="Outbound">Outbound <small id="c-Outbound"></small></a>
+      <a href="#" data-tab="Completed">Completed</a>
+      <a href="#" data-tab="Inactive">Inactive</a>
+      <a href="#" data-tab="calc">Value calculator</a>
+      <a href="#" data-tab="log">Auto-decline log</a>
+      <a href="#" data-tab="search" data-feature="tradeSearch">🔎 Search trades</a>
+      <a href="#" data-tab="history" data-feature="valueHistory">📈 Value history</a>
+      <a href="#" data-tab="alerts" data-feature="priceAlerts">🔔 Price alerts</a>
+      <a href="#" data-tab="sniper">🎯 Sniper</a>
+    </nav>
+    <div class="side-foot">
+      <label class="chk"><input type="checkbox" id="hideSerials"> Hide serial numbers</label>
+      <button id="reload">↻ Refresh</button>
+      <a class="filebtn" href="https://www.roblox.com/trades" target="_blank">Open Roblox trades</a>
+      <a class="filebtn" href="options.html#trading">Trade settings</a>
+    </div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <div><h2 id="title">Inbound trades</h2><div class="sub" id="sub"></div></div>
+      <div id="bulk" class="bulk" hidden>
+        <button id="selAllLoss">Select all losses</button>
+        <button id="bulkDecline" class="danger">Decline selected</button>
+      </div>
+    </div>
+    <div id="msg" class="msg" hidden></div>
+    <div id="view"></div>
+  </main>
+  <script src="../features.js"></script>
+  <script src="../tradecalc.js"></script>
+  <script src="trades.js"></script>
+  <script src="trades-extra.js"></script>
+</body>
+</html>

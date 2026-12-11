@@ -1,0 +1,32 @@
+Roblox All-in-One - how to install (Chrome, Brave or Edge)
+=========================================================
+
+1. Unzip this file. You get a folder called "Roblox All-in-One".
+   Put it somewhere it can stay (for example Documents). Don't delete it later:
+   the browser loads the addon from this folder.
+
+2. Open your browser's extensions page:
+     Chrome: chrome://extensions
+     Brave:  brave://extensions
+     Edge:   edge://extensions
+
+3. Turn on "Developer mode" (top right).
+
+4. Click "Load unpacked" and choose the "Roblox All-in-One" folder
+   (the one that has manifest.json inside).
+
+5. Pin the addon (puzzle icon in the toolbar) and click it to open the settings.
+   Most features are on already; some (like owned checkmarks in the Marketplace)
+   are off until you switch them on.
+
+Updating: the addon checks for new versions by itself and tells you when one is out.
+  - One click (recommended): open the "updater" folder inside the addon folder and
+    double-click "Install updater.cmd" once. After that, click "Update now" in the
+    addon's popup or in Settings > General > Updates.
+  - By hand: download the new zip, unzip it and copy its files over your addon folder
+    (replace them). The addon restarts itself within a minute.
+  Your settings and saved data stay either way.
+
+Optional - let Claude Code read your trades: see "Connect Claude Code" in
+README.md, or the card under Rolimons & Trading in the addon's settings.
+It only works in Claude Code running on your own PC (not a cloud session).

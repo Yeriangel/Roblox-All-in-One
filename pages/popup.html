@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { width: 300px; margin: 0; background: #16181d; color: #e8eaed; font: 13px system-ui, sans-serif; }
+    header { padding: 12px 14px; font-weight: 800; border-bottom: 1px solid #2d313a; }
+    header span { color: #00a2ff; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; }
+    .row + .row { border-top: 1px solid #22252c; }
+    .switch { position: relative; width: 36px; height: 20px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch span { position: absolute; inset: 0; background: #3a3e47; border-radius: 99px; cursor: pointer; transition: .2s; }
+    .switch span::before { content: ''; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+    .switch input:checked + span { background: #00a2ff; }
+    .switch input:checked + span::before { transform: translateX(16px); }
+    .sec { padding: 10px 14px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #9aa0a6; }
+    #accounts { display: flex; flex-direction: column; gap: 4px; padding: 0 14px; }
+    form[hidden], [hidden] { display: none !important; }
+    button.acc { margin: 0; width: 100%; display: flex; align-items: center; gap: 8px; background: #1f2229; border-left: 4px solid #00a2ff; text-align: left; padding: 6px 8px; font-weight: 600; }
+    button.acc.cur { outline: 1px solid #00a2ff; }
+    button.acc img { width: 26px; height: 26px; border-radius: 50%; background: #2d313a; }
+    .accrow { display: flex; gap: 4px; }
+    .accrow button.acc { flex: 1; min-width: 0; }
+    .accrow button.acc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    button.mini { margin: 0; width: 34px; flex: none; padding: 0; background: #1f2229; font-size: 15px; }
+    button.mini.fj { color: #ffcc33; background: #3b3220; }
+    button.mini.fj:hover { background: #4d4126; }
+    button.mini.set { color: #8fd18f; }
+    form.link { display: flex; flex-direction: column; gap: 5px; padding: 6px; background: #1b1e24; border-radius: 8px; font-size: 12px; color: #9aa0a6; }
+    form.link input { background: #101216; color: #e8eaed; border: 1px solid #2d313a; border-radius: 7px; padding: 6px; font: 12px system-ui; }
+    form.link .btns { display: flex; gap: 5px; }
+    form.link .btns button { margin: 0; padding: 6px; }
+    #fjmsg { padding: 4px 14px 0; font-size: 12px; color: #ffcc33; }
+    button.ghost { background: #23262e; margin-top: 6px; margin-bottom: 4px; }
+    .hint { color: #9aa0a6; font-size: 12px; }
+    #update { margin: 12px 14px 4px; background: #15202b; border: 1px solid #1f4a6b; border-radius: 12px; overflow: hidden; }
+    .up-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 12px; }
+    .up-title { font-weight: 700; font-size: 12px; color: #7cc8ff; }
+    #update button.up-x { margin: 0; width: 24px; height: 24px; padding: 0; border-radius: 6px; background: transparent; color: #9aa0a6; font: 12px system-ui; }
+    #update button.up-x:hover { background: #1d2c3a; color: #e8eaed; }
+    .up-notes { padding: 0 12px; font-size: 12px; color: #b8c2cc; white-space: pre-line; max-height: 64px; overflow: hidden; }
+    .up-acts { display: flex; align-items: center; gap: 10px; padding: 8px 12px 10px; }
+    #update button.up-go { margin: 0; width: auto; padding: 6px 12px; }
+    #update button.up-go:disabled { opacity: .6; cursor: default; }
+    .up-acts a { font-size: 12px; color: #9aa0a6; text-decoration: none; }
+    .up-acts a:hover { color: #e8eaed; text-decoration: underline; }
+    .up-msg { padding: 0 12px 10px; font-size: 12px; color: #ffcc33; }
+    #unfriends { margin: 12px 14px 4px; background: #1f1a1d; border: 1px solid #4a2a2f; border-radius: 12px; overflow: hidden; }
+    .uf-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 12px; }
+    .uf-title { font-weight: 700; font-size: 12px; color: #ff9b9b; }
+    #unfriends button.uf-x { margin: 0; width: 24px; height: 24px; padding: 0; border-radius: 6px; background: transparent; color: #9aa0a6; font: 12px system-ui; }
+    #unfriends button.uf-x:hover { background: #2d2427; color: #e8eaed; }
+    .uf-list { display: flex; flex-direction: column; }
+    a.uf-row { display: flex; align-items: center; gap: 10px; padding: 6px 12px; color: inherit; text-decoration: none; }
+    a.uf-row:hover { background: #2a2226; }
+    .uf-row img { width: 32px; height: 32px; flex: none; border-radius: 50%; background: #2d313a; }
+    .uf-who { display: flex; flex-direction: column; min-width: 0; }
+    .uf-dn { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .uf-un { font-size: 12px; color: #9aa0a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .uf-more { padding: 2px 12px 6px 54px; font-size: 12px; color: #9aa0a6; }
+    .uf-foot { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid #33262a; font-size: 12px; }
+    .uf-foot a { color: #9aa0a6; text-decoration: none; }
+    .uf-foot a:hover { color: #e8eaed; text-decoration: underline; }
+    button { margin: 10px 14px 14px; width: calc(100% - 28px); padding: 9px; border: 0; border-radius: 9px; background: #00a2ff; color: #fff; font: 700 13px system-ui; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header><span>◆</span> Roblox All-in-One</header>
+  <section id="update" hidden>
+    <div class="up-head"><span class="up-title"></span><button type="button" class="up-x" title="Hide until the next version">✕</button></div>
+    <div class="up-notes"></div>
+    <div class="up-acts"><button type="button" class="up-go">Update now</button><a href="#" class="up-more">What's new</a></div>
+    <div class="up-msg" hidden></div>
+  </section>
+  <section id="unfriends" hidden>
+    <div class="uf-head"><span class="uf-title"></span><button type="button" class="uf-x" title="Dismiss">✕</button></div>
+    <div class="uf-list"></div>
+    <div class="uf-foot"><a href="#" class="uf-hist">See friend stats</a><a href="#" class="uf-off">Turn off these alerts</a></div>
+  </section>
+  <div class="sec">Switch account</div>
+  <form id="pinbox" hidden style="padding:6px 14px;display:flex;gap:6px">
+    <input type="password" placeholder="PIN" maxlength="64" style="flex:1;background:#101216;color:#e8eaed;border:1px solid #2d313a;border-radius:8px;padding:6px">
+    <button type="submit" style="margin:0;width:auto;padding:6px 10px">Unlock</button>
+    <button type="button" class="cancel" style="margin:0;width:auto;padding:6px 10px;background:#23262e">✕</button>
+  </form>
+  <div id="accounts"></div>
+  <div id="fjmsg" hidden></div>
+  <button id="manage" class="ghost">Manage accounts (up to 200)</button>
+  <button id="tradecenter" class="ghost" style="margin-top:0">◆ Trade Center</button>
+  <button id="economy" class="ghost" style="margin-top:0">◆ Robux & Economy</button>
+  <button id="friendstats" class="ghost" style="margin-top:0">◆ Friend stats</button>
+  <div class="sec">Quick toggles</div>
+  <div id="list"></div>
+  <button id="open">Open all settings</button>
+  <script src="../features.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

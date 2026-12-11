@@ -1,0 +1,87 @@
+{
+  "manifest_version": 3,
+  "name": "Roblox All-in-One",
+  "version": "0.29.0",
+  "description": "One extension for Roblox: Asset Inspector, 3D explorer, server browser with regions, live game stats, 200-account switcher, Rolimons values and more.",
+  "icons": {
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "pages/popup.html",
+    "default_icon": {
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "pages/options.html",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "contextMenus",
+    "clipboardWrite",
+    "cookies",
+    "alarms",
+    "webRequest",
+    "notifications",
+    "nativeMessaging"
+  ],
+  "optional_host_permissions": [
+    "http://localhost/*"
+  ],
+  "host_permissions": [
+    "https://*.roblox.com/*",
+    "https://*.rbxcdn.com/*",
+    "https://*.rolimons.com/*",
+    "https://ipwho.is/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.roblox.com/*"
+      ],
+      "js": [
+        "features.js",
+        "lib/fzstd.js",
+        "content/core.js",
+        "content/rbx-parse.js",
+        "content/exporters.js",
+        "content/asset-inspector.js",
+        "content/rolimons.js",
+        "content/worldmap.js",
+        "content/games.js",
+        "content/profiles.js",
+        "content/inventory.js",
+        "content/invpage.js",
+        "content/avatar.js",
+        "content/tryon.js",
+        "content/tweaks.js",
+        "content/finder.js",
+        "content/extras.js",
+        "content/homelayout.js",
+        "content/themes.js",
+        "content/general.js"
+      ],
+      "css": [
+        "content/content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "pages/viewer.html",
+        "pages/viewer.js",
+        "pages/meshparse.js",
+        "lib/*",
+        "pages/switcher.html",
+        "pages/switcher.js",
+        "pages/switcher.css"
+      ],
+      "matches": [
+        "https://www.roblox.com/*"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Account Manager — Roblox All-in-One</title>
+  <link rel="stylesheet" href="options.css">
+  <link rel="stylesheet" href="accounts.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><span>◆</span> Account Manager</div>
+    <input id="search" type="search" placeholder="Search accounts…  ( / )">
+    <nav id="folders"></nav>
+    <div class="side-foot">
+      <button id="add" class="primary">+ Add current account</button>
+      <button id="addNew">Sign in another account</button>
+      <button id="pinBtn">🔒 PIN lock</button>
+      <button id="refresh">Refresh avatars</button>
+      <button id="export">Export list (no logins)</button>
+      <label class="filebtn">Import list<input id="import" type="file" accept=".json"></label>
+      <button id="bkExport" data-feature="accountBackup">🔐 Encrypted backup</button>
+      <label class="filebtn" data-feature="accountBackup">🔐 Restore backup<input id="bkImport" type="file" accept=".raiobackup,.json"></label>
+      <a class="filebtn" href="options.html">Back to settings</a>
+    </div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <div>
+        <h2 id="title">All accounts</h2>
+        <div class="sub" id="count"></div>
+      </div>
+      <select id="sort">
+        <option value="recent">Recently used</option>
+        <option value="name">Name</option>
+        <option value="added">Date added</option>
+        <option value="folder">Folder</option>
+      </select>
+    </div>
+    <div class="warn">Saved logins are stored only in this browser profile. Anyone who can use this browser profile could switch into these accounts. Don't install this extension on a shared computer.</div>
+    <div id="msg" class="msg" hidden></div>
+    <div id="grid" class="acc-grid"></div>
+  </main>
+  <dialog id="edit">
+    <form method="dialog" id="editForm">
+      <h3 id="editTitle">Edit account</h3>
+      <label>Custom label <input name="label" maxlength="40"></label>
+      <label>Folder <input name="folder" maxlength="30" list="folderList"></label>
+      <datalist id="folderList"></datalist>
+      <label>Color <input name="color" type="color"></label>
+      <label>Notes <textarea name="notes" rows="4" maxlength="1000"></textarea></label>
+      <div class="dlg-row">
+        <button value="remove" class="danger" type="submit">Remove account</button>
+        <span style="flex:1"></span>
+        <button value="cancel" type="submit">Cancel</button>
+        <button value="save" class="primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="pinDlg">
+    <form method="dialog" id="pinForm">
+      <h3 id="pinTitle">PIN lock</h3>
+      <p id="pinInfo" class="sub"></p>
+      <label id="pinOldRow">Current PIN <input name="old" type="password" autocomplete="off" maxlength="64"></label>
+      <label id="pinNewRow">PIN (at least 6 characters) <input name="pin" type="password" autocomplete="off" maxlength="64"></label>
+      <div id="pinErr" class="msg err" hidden></div>
+      <div class="dlg-row">
+        <button value="remove" id="pinRemove" class="danger" type="submit">Remove PIN</button>
+        <button value="lock" id="pinLock" type="submit">Lock now</button>
+        <span style="flex:1"></span>
+        <button value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button value="ok" id="pinOk" class="primary" type="submit">OK</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="bkDlg">
+    <form method="dialog" id="bkForm">
+      <h3 id="bkTitle">Encrypted backup</h3>
+      <p id="bkInfo" class="sub"></p>
+      <label>Backup password <input name="pw" type="password" autocomplete="new-password" maxlength="200"></label>
+      <label id="bkPw2Row">Type it again <input name="pw2" type="password" autocomplete="new-password" maxlength="200"></label>
+      <div id="bkErr" class="msg err" hidden></div>
+      <div class="dlg-row">
+        <span style="flex:1"></span>
+        <button value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button value="ok" id="bkOk" class="primary" type="submit">OK</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="accounts.js"></script>
+</body>
+</html>

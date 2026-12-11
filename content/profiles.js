@@ -458,7 +458,90 @@
         el('a', { class: 'raio-btn raio-btn-roli raio-btn-xs', href: `https://www.rolimons.com/player/${user.id}`, target: '_blank' }, 'Open on Rolimons'))));
   }
 
+  // ---- Fast Unfriend: a button on every card of your own My Friends page ----
+  let ufObserver = null;
+  async function myFriendIds(me) {
+    const ids = new Set();
+    let cursor = '';
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(`https://friends.roblox.com/v1/users/${me}/friends/find?limit=50${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`, { credentials: 'include' });
+      if (!r.ok) break;
+      const j = await r.json();
+      for (const f of j.PageItems || j.data || []) ids.add(Number(f.id));
+      cursor = j.NextCursor ?? j.nextPageCursor;
+      if (!cursor) break;
+    }
+    return ids;
+  }
+  const profileIdOf = (a) => Number((/\/users\/(\d+)\/profile/i.exec(a.getAttribute('href') || '') || [])[1] || 0);
+  // The card around a profile link: the biggest box that still only links to that one person
+  function cardFor(a, id) {
+    let card = null;
+    for (let n = a.parentElement, i = 0; n && i < 8 && n !== document.body; n = n.parentElement, i++) {
+      const links = [...n.querySelectorAll('a[href*="/users/"]')].map(profileIdOf).filter(Boolean);
+      if (links.some((x) => x !== id)) break;
+      const r = n.getBoundingClientRect();
+      if (r.width > 700 || r.height > 260) break;
+      card = n;
+    }
+    return card;
+  }
+  function decorateFriendCards(friends) {
+    for (const a of document.querySelectorAll('a[href*="/users/"][href*="/profile"]')) {
+      const id = profileIdOf(a);
+      if (!id || !friends.has(id) || a.closest('[class*="raio-"]')) continue;
+      const card = cardFor(a, id);
+      if (!card || card.dataset.raioUf || card.querySelector('.raio-uf-btn')) continue;
+      card.dataset.raioUf = String(id);
+      if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
+      card.classList.add('raio-uf-card');
+      const handle = ((card.innerText || '').match(/@([A-Za-z0-9_]{3,20})/) || [])[1] || String(id);
+      const b = RAIO.el('button', { class: 'raio-uf-btn', type: 'button', title: `Unfriend @${handle}` }, 'Unfriend');
+      let armed = 0, busy = false;
+      b.onclick = async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (busy || b.disabled) return;
+        if (RAIO.settings.fastUnfriendConfirm !== false && Date.now() - armed > 3000) {
+          armed = Date.now(); b.textContent = 'Sure? Click again'; b.classList.add('raio-uf-armed');
+          setTimeout(() => { if (!busy && !b.disabled) { b.textContent = 'Unfriend'; b.classList.remove('raio-uf-armed'); } }, 3000);
+          return;
+        }
+        busy = true; b.textContent = 'Unfriending…';
+        try {
+          await RAIO.post(`https://friends.roblox.com/v1/users/${id}/unfriend`, {});
+          friends.delete(id);
+          RAIO.bg({ type: 'friends:byMe', userId: id });
+          b.textContent = 'Unfriended'; b.disabled = true; b.classList.remove('raio-uf-armed');
+          card.classList.add('raio-uf-gone');
+          RAIO.toast(`Unfriended @${handle}. To be friends again you'd need to send a new friend request.`);
+        } catch (err) {
+          b.textContent = 'Unfriend'; b.classList.remove('raio-uf-armed');
+          RAIO.toast('Could not unfriend: ' + err.message);
+        }
+        busy = false;
+      };
+      // Keep clicks on the button from opening the profile
+      for (const ev of ['mousedown', 'mouseup', 'pointerdown', 'pointerup']) b.addEventListener(ev, (e) => e.stopPropagation());
+      card.append(b);
+    }
+  }
+  async function fastUnfriend(loc) {
+    ufObserver?.disconnect(); ufObserver = null;
+    const m = /^\/users\/(?:(\d+)\/)?friends/i.exec(loc.pathname);
+    if (!m || !RAIO.on('fastUnfriend')) return;
+    const me = await RAIO.myUserIdAsync();
+    if (!me || (m[1] && Number(m[1]) !== Number(me))) return; // only your own list can be changed
+    const friends = await myFriendIds(me).catch(() => new Set());
+    if (!friends.size) return;
+    let t = 0;
+    const run = () => { clearTimeout(t); t = setTimeout(() => decorateFriendCards(friends), 150); };
+    ufObserver = new MutationObserver(run);
+    ufObserver.observe(document.body, { childList: true, subtree: true });
+    run();
+  }
+
   RAIO.onRoute((loc) => {
+    fastUnfriend(loc).catch(() => {});
     const m = loc.pathname.match(/^\/users\/(\d+)\/profile/i);
     if (m) onProfile(Number(m[1]));
     else if (/^\/request-error/i.test(loc.pathname) && RAIO.on('bannedProfiles')) {

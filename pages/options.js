@@ -330,7 +330,7 @@ function friendsCard() {
     box.append(h('a', { class: 'fh-row', href: `https://www.roblox.com/users/${e.userId}/profile`, target: '_blank', title: new Date(e.at).toLocaleString() },
       h('img', { src: friendHeads[e.userId] || '', alt: '' }),
       h('span', { class: 'fh-who' }, h('span', { class: 'fh-dn' }, dn), h('span', { class: 'fh-un' }, '@' + e.name)),
-      h('span', { class: 'fh-tag ' + (gone ? 'gone' : 'new') }, gone ? 'Unfriended you' : 'New friend'),
+      h('span', { class: 'fh-tag ' + (gone ? 'gone' : 'new') }, gone ? (e.byYou ? 'You unfriended' : 'Unfriended') : 'New friend'),
       h('span', { class: 'fh-when' }, ago(e.at) + (e.account ? ' · on @' + e.account : ''))));
   }
   const notes = Object.entries(userNotes);

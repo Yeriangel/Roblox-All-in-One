@@ -452,3 +452,11 @@ html.raio-streamer::after { content: "Streamer mode"; position: fixed; bottom: 1
 .raio-outfit-card:hover { transform: translateY(-2px); }
 .raio-outfit-none { grid-column: 1 / -1; padding: 8px 2px; }
 
+
+/* Fast Unfriend on My Friends */
+.raio-uf-btn { position: absolute; right: 40px; bottom: 8px; z-index: 3; padding: 3px 9px; border-radius: 7px; border: 1px solid rgba(255,255,255,.14); background: rgba(22,24,29,.85); color: #c4c8ce; font: 600 12px "Builder Sans", system-ui, sans-serif; cursor: pointer; opacity: .55; transition: opacity .15s, background .15s, color .15s, border-color .15s; }
+.raio-uf-card:hover .raio-uf-btn, .raio-uf-btn:focus-visible { opacity: 1; }
+.raio-uf-btn:hover { background: #3a1d22; border-color: #e5484d; color: #ff9b9b; }
+.raio-uf-btn.raio-uf-armed { opacity: 1; background: #e5484d; border-color: #e5484d; color: #fff; }
+.raio-uf-btn:disabled { cursor: default; opacity: 1; background: transparent; border-color: transparent; color: #9aa0a6; }
+.raio-uf-gone > :not(.raio-uf-btn) { opacity: .35; filter: grayscale(1); }

@@ -154,13 +154,13 @@ function overview(entries, cur) {
     h('div', { class: 'chart' }, months.map((m) => h('div', { class: 'mon' + (m.e <= start ? ' off' : ''), title: m.e <= start ? 'Before tracking started' : '' },
       h('div', { class: 'bars' }, bar(m.a, 'add'), bar(m.r, 'rem')),
       h('small', {}, new Date(m.s).toLocaleDateString(undefined, { month: 'short' }))))),
-    h('div', { class: 'note' }, 'Faded months are before tracking started. “Unfriended” also counts people you removed yourself: Roblox does not say who removed whom.'));
+    h('div', { class: 'note' }, 'Faded months are before tracking started. “Unfriended” also counts people you removed yourself (marked “You unfriended” when you used the Fast Unfriend button): Roblox does not say who removed whom.'));
 
   const recent = entries.slice(0, 8);
   const act = h('div', { class: 'panel' }, h('div', { class: 'panel-head' }, 'Latest changes'),
     recent.length ? h('div', { class: 'rows' }, recent.map((e) => h('div', { class: 'row' }, who(e.userId, e),
       h('div', { class: 'when' }, h('span', { class: 'd' }, `${fmtDate(e.at)}, ${fmtTime(e.at)}`)),
-      h('span', { class: 'tag ' + (e.type === 'removed' ? 'gone' : 'new') }, e.type === 'removed' ? 'Unfriended' : 'New friend'))))
+      h('span', { class: 'tag ' + (e.type === 'removed' ? 'gone' : 'new') }, e.type === 'removed' ? (e.byYou ? 'You unfriended' : 'Unfriended') : 'New friend'))))
       : h('div', { class: 'empty' }, 'No changes yet. New friends and unfriends show up here after the next checks.'));
   return [tiles1, tiles2, chart, act];
 }
@@ -227,14 +227,14 @@ function eventsTab(entries, cur, type) {
     const len = type === 'removed' ? lengthBefore(e, entries) : null;
     const nowFriend = cur.has(e.userId);
     return h('div', { class: 'row' }, who(e.userId, e),
-      h('div', { class: 'when' }, h('span', { class: 'd' }, (type === 'removed' ? 'Unfriended ' : 'Became friends ') + fmtDate(e.at)),
+      h('div', { class: 'when' }, h('span', { class: 'd' }, (type === 'removed' ? (e.byYou ? 'You unfriended them ' : 'Unfriended ') : 'Became friends ') + fmtDate(e.at)),
         h('span', { class: 'src' }, `at ${fmtTime(e.at)}` + (type === 'removed' ? (len != null ? ` · friends for ${dur(len)}` : ' · how long you were friends is unknown') : ''))),
       type === 'removed' && nowFriend ? h('span', { class: 'tag again' }, 'Friends again')
         : type === 'added' && !nowFriend ? h('span', { class: 'tag gone' }, 'No longer friends') : null);
   });
   const none = type === 'removed' ? 'Nobody has unfriended you since tracking started.' : 'No new friends since tracking started.';
   return [search, rows.length ? h('div', { class: 'rows' }, rows) : h('div', { class: 'empty' }, q ? 'Nothing matches.' : none),
-    type === 'removed' ? h('div', { class: 'note' }, 'This also lists people you removed yourself: Roblox does not say who removed whom.') : null];
+    type === 'removed' ? h('div', { class: 'note' }, 'People you removed with the Fast Unfriend button say “You unfriended them”. Others may also be people you removed another way: Roblox does not say who removed whom.') : null];
 }
 
 const TITLES = { overview: 'Overview', friends: 'Friends', new: 'New friends', unfriended: 'Unfriended' };

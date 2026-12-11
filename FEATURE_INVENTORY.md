@@ -213,3 +213,4 @@ Planned: Privacy shortcuts (join, online status, inventory)
 | Diagnostics panel | on | Roblox All-in-One |
 
 Planned: Downloadable version history; Modify asset options
+- **Fast Unfriend button** (v0.30.0): Unfriend button on every card of your own My Friends page, with an optional click-twice safety. Own removals are logged as "You unfriended" and skip the unfriend alert.

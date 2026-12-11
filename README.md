@@ -39,6 +39,12 @@ The dashboard lists every planned feature from the other extensions under its ca
 
 Saved logins (session cookies) are stored only in this browser profile. Anyone who can use this browser profile can switch into them. Don't click **Log out** on roblox.com for a saved account: that ends its session and you'd need to add it again.
 
+## New in v0.30.0
+
+- **Fast Unfriend button.** Every card on your My Friends page gets an Unfriend button, so you don't have to open the ⋯ menu. The first click asks "Sure? Click again" and the second one unfriends. Turn off "Fast Unfriend: click twice" in Settings for true one-click unfriending.
+- It only shows on your own friend list, and only on people who are really your friends.
+- People you remove this way show as "You unfriended" in your friend history and Friend stats, and they don't set off the unfriend alert.
+
 ## New in v0.29.2
 
 - **Hover try-on works for bundles.** Hovering a bundle (body, head, shoes…) shows it on your avatar: its parts replace the ones you wear, and your other items stay.

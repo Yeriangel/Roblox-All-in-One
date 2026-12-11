@@ -101,6 +101,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const r = await updaterCall({ cmd: 'update' });
         reply(r);
         if (r.ok && r.updated) setTimeout(() => chrome.runtime.reload(), 400);
+      } else if (msg.type === 'friends:byMe' && Number(msg.userId) > 0) {
+        // Fast Unfriend: remember who you removed yourself, so the next check logs it as yours, not as theirs
+        const { friendByMe = {} } = await chrome.storage.local.get('friendByMe');
+        for (const k of Object.keys(friendByMe)) if (Date.now() - friendByMe[k] > 30 * 86400000) delete friendByMe[k];
+        friendByMe[Number(msg.userId)] = Date.now();
+        await chrome.storage.local.set({ friendByMe });
+        reply({ ok: true });
       } else if (msg.type === 'friends:chatstop') {
         chatScanStop = true; reply({ ok: true });
       } else if (msg.type === 'friends:chatdates' && String(sender.url || '').startsWith(chrome.runtime.getURL(''))) {
@@ -692,7 +699,7 @@ async function checkFriends(cfg) {
     cursor = r.NextCursor ?? r.nextPageCursor;
     if (!cursor) break;
   }
-  const { friendSnap = {}, friendLog = [], friendLogSeen = 0 } = await chrome.storage.local.get(['friendSnap', 'friendLog', 'friendLogSeen']);
+  const { friendSnap = {}, friendLog = [], friendLogSeen = 0, friendByMe = {} } = await chrome.storage.local.get(['friendSnap', 'friendLog', 'friendLogSeen', 'friendByMe']);
   const prev = friendSnap[me.id];
   // A glitchy reply (empty, or suddenly half the list) would log everyone as "removed": skip it, keep the old list
   if (prev && prev.ids.length >= 10 && ids.length < prev.ids.length * 0.5) return { ok: false, error: 'Roblox sent back a much shorter friend list than before, so it was skipped. Try again later.' };
@@ -707,7 +714,10 @@ async function checkFriends(cfg) {
     if (changed.length) {
       const users = await rbx('https://users.roblox.com/v1/users', { userIds: changed.map((c) => c[0]), excludeBannedUsers: false }).catch(() => ({ data: [] }));
       const name = (id) => users.data.find((u) => u.id === id);
-      for (const [id, type] of changed) friendLog.unshift({ userId: id, name: name(id)?.name || String(id), displayName: name(id)?.displayName || '', type, at: Date.now(), account: me.name, accountId: me.id });
+      for (const [id, type] of changed) {
+        const byYou = type === 'removed' && friendByMe[id] && Date.now() - friendByMe[id] < 30 * 86400000;
+        friendLog.unshift({ userId: id, name: name(id)?.name || String(id), displayName: name(id)?.displayName || '', type, at: Date.now(), account: me.name, accountId: me.id, ...(byYou ? { byYou: true } : {}) });
+      }
       friendLog.splice(3000); // enough history for the Friend stats page
     }
   }
@@ -720,7 +730,7 @@ async function checkFriends(cfg) {
 async function friendBadge(cfg) {
   if (!cfg.unfriendDetection || !cfg.unfriendAlert) return chrome.action.setBadgeText({ text: '' });
   const { friendLog = [], friendLogSeen = 0 } = await chrome.storage.local.get(['friendLog', 'friendLogSeen']);
-  const unseen = friendLog.filter((e) => e.type === 'removed' && e.at > friendLogSeen).length;
+  const unseen = friendLog.filter((e) => e.type === 'removed' && !e.byYou && e.at > friendLogSeen).length;
   chrome.action.setBadgeBackgroundColor({ color: '#e5484d' });
   chrome.action.setBadgeText({ text: unseen ? String(unseen) : '' });
 }

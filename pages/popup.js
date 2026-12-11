@@ -134,7 +134,7 @@ function askPin() {
 (async () => {
   const [settings, r] = await Promise.all([self.RAIO_FEATURES.loadSettings(), send({ type: 'friends:log' })]);
   if (!settings.unfriendDetection || !settings.unfriendAlert) return;
-  const fresh = (r.log || []).filter((e) => e.type === 'removed' && e.at > (r.seenAt || 0));
+  const fresh = (r.log || []).filter((e) => e.type === 'removed' && !e.byYou && e.at > (r.seenAt || 0));
   if (!fresh.length) return;
   const box = document.getElementById('unfriends');
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };

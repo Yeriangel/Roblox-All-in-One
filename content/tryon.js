@@ -337,7 +337,7 @@
   async function stackClick(card, target = card, only = null) {
     const passOn = () => { bypass = true; try { target.click(); } finally { bypass = false; } }; // let Roblox do it
     const id = await cardId(card);
-    if (!id) { if (only) return passOn(); RAIO.toast('Could not tell which item this is. Turn Stack off to wear it the normal way.'); return; }
+    if (!id) { if (!only) RAIO.toast('Could not tell which item this is, so Roblox wore it the normal way.'); return passOn(); }
     const t = await assetType(id);
     if (only ? !only.has(t) : (t && !STACKABLE.has(t))) return passOn(); // one-at-a-time item
     card.classList.add('raio-stack-busy');
@@ -373,6 +373,20 @@
     } catch (e) { RAIO.toast('Failed: ' + e.message); }
     card.classList.remove('raio-stack-busy');
   }
+  // Saved outfits and characters are whole looks, not items: their tiles always go straight to Roblox
+  const LOOKS = /\b(outfits?|characters?|costumes?|creations?|looks?)\b/i;
+  function inLooks(card) {
+    if (LOOKS.test(location.hash + ' ' + location.search)) return true;
+    if (card.querySelector('a[href*="/outfits/" i], a[href*="/looks/" i], a[href*="outfitId" i]')) return true;
+    // The editor tab or menu entry that is open right now
+    const grid = RAIO.avatarTools?.findItemGrid();
+    for (const n of document.querySelectorAll('[role="tab"][aria-selected="true"], [aria-current="page"], [aria-current="true"], [aria-selected="true"], [class*="selected" i], [class*="active" i]')) {
+      if (card.contains(n) || n.contains(card) || grid?.contains(n) || n.closest(CARD_SEL) || n.closest('.raio-avatar, .raio-av-search, .raio-stackbar, .raio-panel')) continue; // a worn item's name is not a tab
+      const t = (n.textContent || '').trim();
+      if (t && t.length <= 30 && LOOKS.test(t) && n.getBoundingClientRect().width > 0) return true;
+    }
+    return false;
+  }
   function initEditorStack() {
     RAIO.local.get('avStackMode', false).then((v) => { stackOn = !!v; RAIO.stackSync?.(); });
     document.addEventListener('click', (e) => {
@@ -390,6 +404,7 @@
       }
       if (!card) { const grid = RAIO.avatarTools?.findItemGrid(); if (grid) card = [...grid.children].find((c) => c.contains(e.target)) || null; }
       if (!card || card.closest('.raio-av-search, .raio-avatar, .raio-panel, .raio-stackbar, .raio-tryon')) return;
+      if (inLooks(card)) return; // wearing a saved outfit or character: Roblox does it as usual
       // Small buttons inside a card (info, settings, ⋯) keep working
       const inner = e.target.closest('button, a, [role="button"]');
       if (inner && inner !== card && card.contains(inner) && /info|setting|more|menu|option|link/i.test((inner.className || '') + ' ' + (inner.getAttribute('aria-label') || ''))) return;

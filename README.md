@@ -39,6 +39,11 @@ The dashboard lists every planned feature from the other extensions under its ca
 
 Saved logins (session cookies) are stored only in this browser profile. Anyone who can use this browser profile can switch into them. Don't click **Log out** on roblox.com for a saved account: that ends its session and you'd need to add it again.
 
+## New in v0.30.2
+
+- **Fixed: wearing a saved outfit or character in the avatar editor.** With "Stack accessories" (or the no-limits settings) on, clicks on outfit tiles were caught by the extension, so the outfit never went on. Outfit and character tiles now always go straight to Roblox.
+- With Stack accessories on, an item the extension can't identify is now worn the normal way instead of nothing happening.
+
 ## New in v0.30.1
 
 - **Settings search finds the Updates card.** Searching "update" or "check for updates" now shows the Updates card with its Check now button, not just the two switches.

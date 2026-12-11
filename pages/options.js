@@ -206,7 +206,14 @@ function detectorCard() {
   const fmt = (n) => Number(n || 0).toLocaleString();
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : new Date(t).toLocaleString(); };
   const draw = async () => {
-    const { ldStatus = {}, ldHits = [] } = await chrome.storage.local.get(['ldStatus', 'ldHits']);
+    const [{ ldStatus = {}, ldHits = [] }, prem] = await Promise.all([chrome.storage.local.get(['ldStatus', 'ldHits']),
+      chrome.runtime.sendMessage({ type: 'premium:status' }).catch(() => ({ unlocked: true }))]);
+    if (prem && !prem.unlocked) {
+      box.replaceChildren(h('b', {}, '🔒 The Sniper (Limited deal detector) is a paid feature'),
+        h('p', {}, prem.uid ? `It is locked for @${prem.name}. Unlock it once in the Trade Center's Sniper tab; everything else in the extension stays free.` : 'Sign in to roblox.com in this browser, then unlock it in the Trade Center\'s Sniper tab.'),
+        h('div', {}, h('a', { class: 'filebtn', href: 'trades.html#sniper' }, '🎯 Open the Sniper tab')));
+      return;
+    }
     const on = settings.limitedDetector === true;
     const mins = settings.ldIntervalUnit === 'minutes';
     const every = (mins ? settings.ldInterval ?? 30 : Math.max(5, settings.ldInterval ?? 30)) + ' ' + (mins ? 'min' : 's'); // 5 s is the fastest it runs

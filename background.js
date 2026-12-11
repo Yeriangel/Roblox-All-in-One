@@ -143,7 +143,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply({ ok: true, ...(await fastJoinMessage(msg, sender)) });
       } else if (msg.type.startsWith('accounts:')) {
         reply({ ok: true, ...(await accounts(msg)) });
+      } else if (msg.type === 'premium:status') {
+        reply({ ok: true, ...(await premiumStatus(!!msg.force)) });
+      } else if (msg.type === 'premium:buy') {
+        const st = await premiumStatus(true);
+        if (!st.uid) reply({ ok: false, error: 'Sign in to roblox.com in this browser first. The Sniper unlocks for the account signed in.' });
+        else { await chrome.tabs.create({ url: `${RAIO_FEATURES.PREMIUM.server}/buy?uid=${st.uid}` }); reply({ ok: true }); }
       } else if (msg.type === 'detector:check') {
+        if (!(await premiumStatus()).unlocked) return reply({ ok: false, error: '🔒 The Sniper is locked. Unlock it in the Sniper tab.' });
         reply(await ldCheck(true));
       } else if (msg.type === 'detector:test') {
         chrome.notifications.create('raio-ldtest-' + Date.now(), { type: 'basic', iconUrl: 'icons/icon128.png', priority: 2, title: '💎 Test: Valkyrie Helm for R$ 90', message: 'This is what a Limited Detector alert looks like. (Test only, not a real listing.)' });
@@ -336,6 +343,33 @@ async function rbx(url, body) {
   throw new Error('CSRF rejected');
 }
 const whoAmI = () => rbx('https://users.roblox.com/v1/users/authenticated').catch(() => null);
+
+// ---- Premium (paid Sniper) ----
+// Asks the Premium server whether the Roblox account signed in now has paid. Paid per Roblox account, so switching
+// accounts re-checks. Answers are kept 6 hours; when the server can't be reached, the last answer counts for 3 days.
+const PREMIUM_FRESH = 6 * 3600e3, PREMIUM_GRACE = 3 * 24 * 3600e3;
+async function premiumStatus(force = false) {
+  const P = RAIO_FEATURES.PREMIUM;
+  if (!P.server) return { unlocked: true, free: true };
+  const me = await whoAmI();
+  if (!me?.id) return { unlocked: false, uid: null, error: 'signed-out' };
+  const { premium: cache = {} } = await chrome.storage.local.get('premium');
+  const old = cache[me.id];
+  if (!force && old && Date.now() - old.checkedAt < PREMIUM_FRESH) return { ...old, unlocked: old.premium, uid: me.id, name: me.name };
+  try {
+    const r = await fetch(`${P.server}/api/status?uid=${me.id}`, { cache: 'no-store' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+    const rec = { premium: d.premium === true, price: d.price, currency: d.currency, checkedAt: Date.now() };
+    const { premium: now = {} } = await chrome.storage.local.get('premium');
+    await chrome.storage.local.set({ premium: { ...now, [me.id]: rec } });
+    if (rec.premium && !old?.premium) ldSchedule();
+    return { ...rec, unlocked: rec.premium, uid: me.id, name: me.name };
+  } catch (e) {
+    const ok = !!(old?.premium && Date.now() - old.checkedAt < PREMIUM_GRACE);
+    return { ...(old || {}), unlocked: ok, uid: me.id, name: me.name, error: 'Could not reach the Premium server: ' + e.message };
+  }
+}
 
 // ---- Playtime tracking: checks your own presence once a minute ----
 ensureAlarm('raio-playtime', { periodInMinutes: 1 });
@@ -1365,6 +1399,10 @@ async function ldCheck(force = false) {
   if (LD.running) return { ok: false, error: 'A check is already running.' };
   const cfg = await ldConfig();
   if (!cfg.limitedDetector && !force) return { ok: false, error: 'The detector is off.' };
+  if (!(await premiumStatus()).unlocked) {
+    await ldSetStatus({ at: Date.now(), error: '🔒 The Sniper is a paid feature for this Roblox account. Unlock it in the Trade Center → Sniper tab.' });
+    return { ok: false, error: 'The Sniper is locked.' };
+  }
   if (!force && Date.now() < LD.backoffUntil) return { ok: false, error: 'Waiting: Roblox asked to slow down.' };
   const rules = ldRules(cfg);
   if (!rules.length) { await ldSetStatus({ at: Date.now(), error: 'Set "Item worth at least" and "Selling for at most" (both above 0).' }); return { ok: false, error: 'No rules set.' }; }

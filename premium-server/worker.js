@@ -1,0 +1,305 @@
+// Roblox All-in-One Premium server (Cloudflare Worker, no dependencies).
+// Sells the Sniper as a one-time purchase per Roblox account, paid through YOUR PayPal account
+// (PayPal, debit/credit card, Google Pay, Apple Pay). The extension asks /api/status which Roblox accounts paid.
+//
+// Settings (Cloudflare dashboard -> the worker -> Settings -> Variables and Secrets):
+//   PAYPAL_CLIENT_ID   your PayPal app's Client ID                       (text)
+//   PAYPAL_SECRET      your PayPal app's Secret                          (secret)
+//   PAYPAL_ENV         "sandbox" to test with fake money, "live" for real (text, default sandbox)
+//   PRICE              price, e.g. "4.99"                                (text, default 4.99)
+//   CURRENCY           e.g. "USD"                                        (text, default USD)
+//   OWNER_IDS          Roblox user IDs that always have Premium, "1,2"   (text, optional)
+//   ADMIN_KEY          a long password for /admin/grant and /admin/revoke (secret, optional)
+//   WEBHOOK_ID         PayPal webhook ID, removes Premium on refunds      (text, optional)
+//   APPLE_PAY_FILE     contents of PayPal's Apple Pay domain file         (secret, optional)
+// KV namespace binding: PREMIUM  (stores "premium:<robloxUserId>" -> purchase record)
+
+const FEATURE = 'sniper';
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }
+});
+const cfg = (env) => ({
+  api: env.PAYPAL_ENV === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com',
+  live: env.PAYPAL_ENV === 'live',
+  price: /^\d+(\.\d{1,2})?$/.test(String(env.PRICE || '').trim()) ? Number(env.PRICE).toFixed(2) : '4.99',
+  currency: /^[A-Z]{3}$/.test(String(env.CURRENCY || '').trim()) ? String(env.CURRENCY).trim() : 'USD',
+  owners: String(env.OWNER_IDS || '').split(/[\s,]+/).filter((x) => /^\d+$/.test(x))
+});
+const validUid = (u) => /^\d{1,15}$/.test(String(u || '')) && Number(u) > 0;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function isPremium(env, uid) {
+  if (cfg(env).owners.includes(String(uid))) return true;
+  const rec = await env.PREMIUM.get('premium:' + uid, 'json');
+  return !!(rec && !rec.revoked);
+}
+
+async function robloxUser(uid) {
+  const r = await fetch('https://users.roblox.com/v1/users/' + uid);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('Roblox is not answering (' + r.status + '). Try again in a minute.');
+  const u = await r.json();
+  return { id: u.id, name: u.name, displayName: u.displayName };
+}
+
+// ---- PayPal REST API ----
+async function paypalToken(env) {
+  const r = await fetch(cfg(env).api + '/v1/oauth2/token', {
+    method: 'POST',
+    headers: { authorization: 'Basic ' + btoa(env.PAYPAL_CLIENT_ID + ':' + env.PAYPAL_SECRET), 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=client_credentials'
+  });
+  if (!r.ok) throw new Error('PayPal sign-in failed (' + r.status + '). Check PAYPAL_CLIENT_ID, PAYPAL_SECRET and PAYPAL_ENV.');
+  return (await r.json()).access_token;
+}
+async function paypal(env, path, method = 'GET', body) {
+  const token = await paypalToken(env);
+  const r = await fetch(cfg(env).api + path, {
+    method,
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', prefer: 'return=representation' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  let data = null; try { data = await r.json(); } catch {}
+  return { status: r.status, data };
+}
+
+// Gives Premium for a captured payment after checking amount, currency and the Roblox user ID in custom_id
+async function grantFromCapture(env, capture, orderId) {
+  const c = cfg(env);
+  const uid = String(capture.custom_id || '');
+  if (!validUid(uid)) return { ok: false, error: 'The payment has no Roblox account attached.' };
+  if (capture.status !== 'COMPLETED') return { ok: false, error: 'The payment is ' + String(capture.status || 'not finished').toLowerCase() + '. Premium turns on when PayPal completes it.', pending: capture.status === 'PENDING' };
+  if (capture.amount?.value !== c.price || capture.amount?.currency_code !== c.currency) return { ok: false, error: 'The amount paid does not match the price.' };
+  const key = 'premium:' + uid;
+  const old = await env.PREMIUM.get(key, 'json');
+  if (!old || old.revoked) {
+    await env.PREMIUM.put(key, JSON.stringify({ feature: FEATURE, orderId, captureId: capture.id, amount: c.price, currency: c.currency, at: Date.now(), live: c.live }));
+  }
+  return { ok: true, uid };
+}
+
+async function createOrder(env, req) {
+  const { uid } = await req.json().catch(() => ({}));
+  if (!validUid(uid)) return json({ error: 'Missing Roblox account.' }, 400);
+  if (await isPremium(env, uid)) return json({ error: 'This Roblox account already has the Sniper.' }, 409);
+  const user = await robloxUser(uid);
+  if (!user) return json({ error: 'That Roblox account does not exist.' }, 404);
+  const c = cfg(env);
+  const r = await paypal(env, '/v2/checkout/orders', 'POST', {
+    intent: 'CAPTURE',
+    purchase_units: [{
+      amount: { currency_code: c.currency, value: c.price },
+      description: `Roblox All-in-One Sniper for @${user.name}`.slice(0, 127),
+      custom_id: String(uid),
+      soft_descriptor: 'RAIO SNIPER'
+    }],
+    application_context: { brand_name: 'Roblox All-in-One', shipping_preference: 'NO_SHIPPING', user_action: 'PAY_NOW' }
+  });
+  if (!r.data?.id) return json({ error: 'PayPal could not start the payment (' + r.status + ').' }, 502);
+  return json({ id: r.data.id });
+}
+
+async function captureOrder(env, req) {
+  const { orderId } = await req.json().catch(() => ({}));
+  if (!/^[A-Z0-9]{5,40}$/.test(String(orderId || ''))) return json({ error: 'Missing order.' }, 400);
+  let r = await paypal(env, `/v2/checkout/orders/${orderId}/capture`, 'POST', {});
+  // Already captured (a retry, or the webhook got there first): read the order instead
+  if (r.status === 422 && JSON.stringify(r.data || {}).includes('ORDER_ALREADY_CAPTURED')) r = await paypal(env, `/v2/checkout/orders/${orderId}`);
+  const capture = r.data?.purchase_units?.[0]?.payments?.captures?.[0];
+  if (!capture) {
+    const issue = r.data?.details?.[0]?.issue;
+    if (issue === 'INSTRUMENT_DECLINED') return json({ error: 'The payment method was declined. Try another one.', retry: true }, 402);
+    return json({ error: 'PayPal did not take the payment' + (issue ? ' (' + issue + ')' : '') + '.' }, 402);
+  }
+  const g = await grantFromCapture(env, capture, orderId);
+  return json(g, g.ok ? 200 : 402);
+}
+
+// PayPal webhook: completes Premium for payments that finish later, and removes it on refunds and chargebacks
+async function webhook(env, req) {
+  const raw = await req.text();
+  let event; try { event = JSON.parse(raw); } catch { return json({ error: 'bad body' }, 400); }
+  if (!env.WEBHOOK_ID) return json({ ignored: 'WEBHOOK_ID is not set' });
+  const h = (n) => req.headers.get(n);
+  const v = await paypal(env, '/v1/notifications/verify-webhook-signature', 'POST', {
+    auth_algo: h('paypal-auth-algo'), cert_url: h('paypal-cert-url'), transmission_id: h('paypal-transmission-id'),
+    transmission_sig: h('paypal-transmission-sig'), transmission_time: h('paypal-transmission-time'),
+    webhook_id: env.WEBHOOK_ID, webhook_event: event
+  });
+  if (v.data?.verification_status !== 'SUCCESS') return json({ error: 'not verified' }, 401);
+  const res = event.resource || {};
+  if (event.event_type === 'PAYMENT.CAPTURE.COMPLETED') {
+    await grantFromCapture(env, res, res.supplementary_data?.related_ids?.order_id || '');
+  } else if (['PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.CAPTURE.REVERSED'].includes(event.event_type)) {
+    // A refund's custom_id is copied from the capture; fall back to finding the capture by its ID
+    let uid = res.custom_id;
+    if (!validUid(uid)) {
+      const capId = (res.links || []).find((l) => l.rel === 'up')?.href?.split('/').pop();
+      if (capId) uid = (await paypal(env, '/v2/payments/captures/' + capId)).data?.custom_id;
+    }
+    if (validUid(uid)) {
+      const rec = await env.PREMIUM.get('premium:' + uid, 'json');
+      if (rec) await env.PREMIUM.put('premium:' + uid, JSON.stringify({ ...rec, revoked: event.event_type, revokedAt: Date.now() }));
+    }
+  }
+  return json({ ok: true });
+}
+
+async function admin(env, req, url) {
+  if (!env.ADMIN_KEY || req.headers.get('authorization') !== 'Bearer ' + env.ADMIN_KEY) return json({ error: 'not allowed' }, 401);
+  const uid = url.searchParams.get('uid');
+  if (!validUid(uid)) return json({ error: 'add ?uid=<Roblox user ID>' }, 400);
+  if (url.pathname === '/admin/grant') await env.PREMIUM.put('premium:' + uid, JSON.stringify({ feature: FEATURE, manual: true, at: Date.now() }));
+  else if (url.pathname === '/admin/revoke') await env.PREMIUM.delete('premium:' + uid);
+  return json({ ok: true, uid, premium: await isPremium(env, uid) });
+}
+
+// ---- checkout page ----
+async function buyPage(env, url) {
+  const c = cfg(env);
+  const uid = url.searchParams.get('uid');
+  const page = (body) => new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unlock the Sniper · Roblox All-in-One</title><style>${CSS}</style></head><body><main>${body}</main></body></html>`,
+  { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+  if (!validUid(uid)) return page('<h1>Open this page from the extension</h1><p>Open the Trade Center → 🎯 Sniper tab and click “Unlock”, so the page knows which Roblox account to unlock.</p>');
+  let user;
+  try { user = await robloxUser(uid); } catch (e) { return page('<h1>Try again in a minute</h1><p>' + esc(e.message) + '</p>'); }
+  if (!user) return page('<h1>Roblox account not found</h1>');
+  let avatar = '';
+  try {
+    const t = await (await fetch(`https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${uid}&size=150x150&format=Png`)).json();
+    avatar = t.data?.[0]?.imageUrl || '';
+  } catch {}
+  const head = `<div class="who">${avatar ? `<img src="${esc(avatar)}" alt="">` : ''}<div><b>${esc(user.displayName)}</b><span>@${esc(user.name)} · ID ${esc(uid)}</span></div></div>`;
+  if (await isPremium(env, uid)) return page(`<h1>✓ The Sniper is already unlocked</h1>${head}<p>Go back to the extension and click “Check again”.</p>`);
+  const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: c.currency }).format(Number(c.price));
+  const sdk = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(env.PAYPAL_CLIENT_ID || '')}&currency=${c.currency}&intent=capture&components=buttons,applepay,googlepay&enable-funding=card`;
+  return page(`
+<h1>🎯 Unlock the Sniper</h1>
+<p class="lead">One payment of <b>${esc(money)}</b>, yours for good on this Roblox account:</p>
+${head}
+<p class="small">Wrong account? Sign in to that account on roblox.com, then click “Unlock” in the extension again.</p>
+${c.live ? '' : '<p class="test">TEST MODE: no real money is taken. Use a PayPal sandbox account.</p>'}
+<div id="pay">
+  <div id="applepay"></div>
+  <div id="googlepay"></div>
+  <div id="paypal-buttons"></div>
+</div>
+<p id="msg" class="small"></p>
+<p class="small">Payments go through PayPal. Card, Google Pay and Apple Pay show up when PayPal supports them in your country and browser.
+The Sniper only works while the extension runs, and Roblox may change its site at any time.</p>
+<script>window.RAIO = ${JSON.stringify({ uid: String(uid), price: c.price, currency: c.currency, live: c.live, label: 'Roblox All-in-One Sniper' })};</script>
+<script src="${esc(sdk)}" data-page-type="checkout"></script>
+<script src="https://applepay.cdn-apple.com/jsapi/1.latest/apple-pay-sdk.js"></script>
+<script src="https://pay.google.com/gp/p/js/pay.js"></script>
+<script>${CLIENT_JS}</script>`);
+}
+
+const CSS = `
+body{margin:0;background:#111214;color:#e8eaed;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:440px;margin:40px auto;padding:28px;background:#1b1c1f;border:1px solid #2c2d31;border-radius:14px}
+h1{font-size:22px;margin:0 0 8px}.lead{margin:0 0 14px}.small{color:#9aa0a6;font-size:13px}
+.who{display:flex;gap:12px;align-items:center;padding:10px;background:#232428;border-radius:10px;margin-bottom:8px}
+.who img{width:52px;height:52px;border-radius:50%;background:#2c2d31}.who b{display:block}.who span{color:#9aa0a6;font-size:13px}
+.test{background:#3a2f12;color:#ffd479;padding:8px 10px;border-radius:8px;font-size:13px}
+#pay{margin:16px 0}#applepay,#googlepay{margin-bottom:10px}apple-pay-button{--apple-pay-button-width:100%;--apple-pay-button-height:45px;--apple-pay-button-border-radius:6px;display:block}
+.done{color:#6fdc8c}.err{color:#ff8a80}`;
+
+// Runs in the buyer's browser. The server creates and captures every order, so the price can't be changed here.
+const CLIENT_JS = `
+(function(){
+  var R = window.RAIO, msg = document.getElementById('msg');
+  var say = function(t, cls){ msg.textContent = t; msg.className = 'small ' + (cls || ''); };
+  var post = function(path, body){ return fetch(path, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body)}).then(function(r){ return r.json().then(function(d){ if(!r.ok && !d.ok) throw Object.assign(new Error(d.error || ('Error ' + r.status)), d); return d; }); }); };
+  var createOrder = function(){ return post('/api/order', {uid: R.uid}).then(function(d){ return d.id; }); };
+  var finish = function(orderId){ say('Finishing the payment…'); return post('/api/capture', {orderId: orderId}).then(function(){
+    document.getElementById('pay').remove();
+    say('✓ Paid! The Sniper is unlocked. Go back to the extension and click “Check again” (or just wait a few seconds).', 'done');
+  }); };
+  var fail = function(e){ say((e && e.message) || 'The payment did not go through.', 'err'); };
+  if (!window.paypal) { say('PayPal did not load. Turn off ad blockers for this page and reload it.', 'err'); return; }
+
+  // PayPal, Pay Later, Venmo and Debit/Credit Card buttons
+  paypal.Buttons({
+    style: { layout: 'vertical', shape: 'rect', label: 'pay' },
+    createOrder: createOrder,
+    onApprove: function(data, actions){ return finish(data.orderID).catch(function(e){ if (e.retry) return actions.restart(); fail(e); }); },
+    onError: fail
+  }).render('#paypal-buttons').catch(fail);
+
+  // Google Pay
+  (async function(){
+    try {
+      if (!window.google || !google.payments || !paypal.Googlepay) return;
+      var gp = paypal.Googlepay(), conf = await gp.config();
+      if (!conf.isEligible) return;
+      var client = new google.payments.api.PaymentsClient({ environment: R.live ? 'PRODUCTION' : 'TEST', paymentDataCallbacks: { onPaymentAuthorized: async function(pd){
+        try {
+          var orderId = await createOrder();
+          var res = await gp.confirmOrder({ orderId: orderId, paymentMethodData: pd.paymentMethodData });
+          if (res.status === 'PAYER_ACTION_REQUIRED') await gp.initiatePayerAction({ orderId: orderId });
+          await finish(orderId);
+          return { transactionState: 'SUCCESS' };
+        } catch (e) { fail(e); return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message: (e && e.message) || 'Payment failed' } }; }
+      } } });
+      var base = { apiVersion: conf.apiVersion, apiVersionMinor: conf.apiVersionMinor };
+      var ready = await client.isReadyToPay(Object.assign({ allowedPaymentMethods: conf.allowedPaymentMethods }, base));
+      if (!ready.result) return;
+      document.getElementById('googlepay').append(client.createButton({ buttonSizeMode: 'fill', buttonType: 'pay', onClick: function(){
+        client.loadPaymentData(Object.assign({}, base, { allowedPaymentMethods: conf.allowedPaymentMethods, merchantInfo: conf.merchantInfo, callbackIntents: ['PAYMENT_AUTHORIZATION'],
+          transactionInfo: { countryCode: conf.countryCode, currencyCode: R.currency, totalPriceStatus: 'FINAL', totalPrice: R.price, totalPriceLabel: 'Total' } })).catch(function(e){ if (e && e.statusCode !== 'CANCELED') fail(e); });
+      } }));
+    } catch (e) { console.warn('Google Pay unavailable', e); }
+  })();
+
+  // Apple Pay (Safari on Apple devices)
+  (async function(){
+    try {
+      if (!window.ApplePaySession || !ApplePaySession.canMakePayments() || !paypal.Applepay) return;
+      var ap = paypal.Applepay(), conf = await ap.config();
+      if (!conf.isEligible) return;
+      var btn = document.createElement('apple-pay-button');
+      btn.setAttribute('buttonstyle', 'black'); btn.setAttribute('type', 'buy'); btn.setAttribute('locale', 'en');
+      btn.addEventListener('click', function(){
+        var session = new ApplePaySession(4, { countryCode: conf.countryCode, currencyCode: R.currency, merchantCapabilities: conf.merchantCapabilities,
+          supportedNetworks: conf.supportedNetworks, requiredBillingContactFields: ['postalAddress'], total: { label: R.label, amount: R.price, type: 'final' } });
+        session.onvalidatemerchant = function(ev){ ap.validateMerchant({ validationUrl: ev.validationURL }).then(function(p){ session.completeMerchantValidation(p.merchantSession); }).catch(function(e){ fail(e); session.abort(); }); };
+        session.onpaymentauthorized = async function(ev){
+          try {
+            var orderId = await createOrder();
+            await ap.confirmOrder({ orderId: orderId, token: ev.payment.token, billingContact: ev.payment.billingContact });
+            await finish(orderId);
+            session.completePayment(ApplePaySession.STATUS_SUCCESS);
+          } catch (e) { fail(e); session.completePayment(ApplePaySession.STATUS_FAILURE); }
+        };
+        session.begin();
+      });
+      document.getElementById('applepay').append(btn);
+    } catch (e) { console.warn('Apple Pay unavailable', e); }
+  })();
+})();`;
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    try {
+      if (req.method === 'OPTIONS') return new Response(null, { headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type' } });
+      if (url.pathname === '/api/status' && req.method === 'GET') {
+        const uid = url.searchParams.get('uid');
+        if (!validUid(uid)) return json({ error: 'add ?uid=<Roblox user ID>' }, 400);
+        const c = cfg(env);
+        return json({ uid: String(uid), premium: await isPremium(env, uid), features: [FEATURE], price: c.price, currency: c.currency });
+      }
+      if (url.pathname === '/buy' && req.method === 'GET') return await buyPage(env, url);
+      if (url.pathname === '/api/order' && req.method === 'POST') return await createOrder(env, req);
+      if (url.pathname === '/api/capture' && req.method === 'POST') return await captureOrder(env, req);
+      if (url.pathname === '/paypal/webhook' && req.method === 'POST') return await webhook(env, req);
+      if (url.pathname.startsWith('/admin/') && req.method === 'POST') return await admin(env, req, url);
+      if (url.pathname === '/.well-known/apple-developer-merchantid-domain-association' && env.APPLE_PAY_FILE) return new Response(env.APPLE_PAY_FILE, { headers: { 'content-type': 'text/plain' } });
+      if (url.pathname === '/') return new Response('Roblox All-in-One Premium server is running.', { headers: { 'content-type': 'text/plain' } });
+      return json({ error: 'not found' }, 404);
+    } catch (e) {
+      return json({ error: e.message || 'Server error' }, 500);
+    }
+  }
+};

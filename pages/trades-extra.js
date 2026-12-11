@@ -305,8 +305,51 @@
     };
     dlg.showModal();
   }
+  // ---------- Premium lock: the Sniper is paid, per Roblox account ----------
+  // Shown instead of the Sniper until the account signed in has paid. Checks again every few seconds after Unlock
+  // is clicked and whenever this window gets focus, so it opens by itself once the payment goes through.
+  async function sniperLock(tok, st) {
+    const money = st.price ? new Intl.NumberFormat('en-US', { style: 'currency', currency: st.currency || 'USD' }).format(Number(st.price)) : '';
+    const note = h('p', { class: 'muted' });
+    const unlock = h('button', { class: 'ab-arm' }, `🔓 Unlock the Sniper${money ? ' · ' + money : ''}`);
+    const again = h('button', {}, '↻ I paid, check again');
+    let waitUntil = 0;
+    const recheck = async (quiet) => {
+      if (tok !== tabTok) return;
+      again.disabled = true;
+      const r = await send({ type: 'premium:status', force: true });
+      again.disabled = false;
+      if (tok !== tabTok) return;
+      if (r.unlocked) { cleanup(); flash('✓ The Sniper is unlocked. Thank you!'); return sniper(); }
+      if (!quiet) flash(r.error ? r.error : r.uid ? `No payment found yet for @${r.name}.` : 'Sign in to roblox.com in this browser first.', true);
+    };
+    const onFocus = () => recheck(true);
+    const poll = setInterval(() => { if (tok !== tabTok) return cleanup(); if (Date.now() < waitUntil) recheck(true); }, 5000);
+    const cleanup = () => { clearInterval(poll); window.removeEventListener('focus', onFocus); };
+    window.addEventListener('focus', onFocus);
+    unlock.onclick = async () => {
+      const r = await send({ type: 'premium:buy' });
+      if (!r.ok) return flash(r.error || 'Could not open the payment page.', true);
+      waitUntil = Date.now() + 20 * 60e3;
+      note.textContent = 'Finish the payment in the new tab. This page unlocks by itself when it goes through.';
+    };
+    again.onclick = () => recheck(false);
+    const signedOut = !st.uid;
+    $('view').replaceChildren(h('div', { class: 'ab-box', style: 'max-width:620px' },
+      h('div', { class: 'ab-head' }, h('b', {}, '🎯 Sniper · Premium'), h('span', { class: 'ab-state' }, '🔒 LOCKED')),
+      h('p', {}, 'The Sniper watches expensive limiteds and alerts you the moment one is listed far below its worth, with optional Auto Buy. It is the one paid feature of Roblox All-in-One: everything else stays free.'),
+      signedOut
+        ? h('p', {}, h('b', {}, 'Sign in to roblox.com in this browser first.'), ' The Sniper unlocks for the Roblox account you are signed in to.')
+        : h('p', {}, money ? `One payment of ${money}, ` : 'One payment, ', 'for good, for ', h('b', {}, '@' + st.name), '. Pay with PayPal, a debit or credit card, Google Pay or Apple Pay. Switching to another Roblox account locks it again until that account is unlocked too.'),
+      st.error && st.error !== 'signed-out' ? h('p', { class: 'muted' }, '⚠ ' + st.error) : null,
+      h('div', { class: 'calc-total', style: 'margin-top:0' }, signedOut ? null : unlock, again),
+      note));
+  }
   async function sniper() {
     const tok = tabTok;
+    const prem = await send({ type: 'premium:status' });
+    if (tok !== tabTok) return;
+    if (!prem.unlocked) return sniperLock(tok, prem);
     const F = self.RAIO_FEATURES;
     const row = (k) => F.LIVE.find((f) => f[0] === k);
     let cfg = await F.loadSettings();

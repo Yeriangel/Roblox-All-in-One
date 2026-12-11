@@ -1,0 +1,15 @@
+# Only needed if you deploy with the command line (npx wrangler deploy).
+# Deploying from the Cloudflare dashboard doesn't use this file. See SETUP.md.
+name = "raio-premium"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+PAYPAL_ENV = "sandbox"
+PRICE = "4.99"
+CURRENCY = "USD"
+OWNER_IDS = ""
+
+[[kv_namespaces]]
+binding = "PREMIUM"
+id = "PUT_YOUR_KV_NAMESPACE_ID_HERE"
